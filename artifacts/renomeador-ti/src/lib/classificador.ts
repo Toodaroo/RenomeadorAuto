@@ -6,167 +6,212 @@ export interface ResultadoClassificacao {
   motivo: string;
 }
 
-function normalizar(texto: string): string {
+/* ─── utilidades ─── */
+function norm(texto: string): string {
   return texto
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toUpperCase();
 }
 
-function contem(texto: string, termos: string[]): number {
+function conta(texto: string, termos: string[]): number {
   return termos.filter((t) => texto.includes(t)).length;
 }
 
+/**
+ * Divide o texto em "zonas" com pesos diferentes.
+ * Cabeçalho (primeiros 25%) = peso 3x
+ * Corpo (25%–75%)           = peso 1x
+ * Rodapé (últimos 25%)      = peso 0.2x  (rodapés, assinaturas, observações)
+ */
+function dividirZonas(texto: string): {
+  cabecalho: string;
+  corpo: string;
+  rodape: string;
+} {
+  const linhas = texto.split(/\n/);
+  const total = linhas.length;
+  const c1 = Math.ceil(total * 0.25);
+  const c2 = Math.ceil(total * 0.75);
+  return {
+    cabecalho: linhas.slice(0, c1).join("\n"),
+    corpo: linhas.slice(c1, c2).join("\n"),
+    rodape: linhas.slice(c2).join("\n"),
+  };
+}
+
+function scoreZonas(
+  zonas: { cabecalho: string; corpo: string; rodape: string },
+  termos: string[]
+): number {
+  return (
+    conta(norm(zonas.cabecalho), termos) * 3 +
+    conta(norm(zonas.corpo), termos) * 1 +
+    conta(norm(zonas.rodape), termos) * 0.2
+  );
+}
+
+/* ─── classificador principal ─── */
 export function classificarDocumento(texto: string): ResultadoClassificacao {
-  const t = normalizar(texto);
+  const t = norm(texto);
+  const zonas = dividirZonas(texto);
 
   const scores: Array<[DocumentType, number, string]> = [];
 
-  // --- Contas da Claro ---
+  /* ── CONTAS DA CLARO ── */
   {
-    const sinais = contem(t, [
-      "CLARO",
-      "FATURA",
+    const sinaisFortes = conta(t, [
+      "CLARO S.A",
+      "CLARO SA",
       "TELECOMUNICACOES",
+      "TELECOMUNICAÇÕES",
       "CODIGO NET",
       "MES REFERENCIA",
-      "MES:",
-      "CONTA CLARO",
-      "CLARO S.A",
+      "MES DE REFERENCIA",
+      "NOTA FISCAL CLARO",
+      "FATURA CLARO",
     ]);
-    if (sinais >= 2) {
-      scores.push(["contas-claro", sinais * 20, "fatura Claro detectada"]);
-    } else if (sinais >= 1 && t.includes("CODIGO")) {
-      scores.push(["contas-claro", 25, "possível fatura Claro"]);
+    const sinaisMedios = conta(t, ["CLARO", "FATURA", "CODIGO", "MES:"]);
+    const score =
+      sinaisFortes * 35 +
+      sinaisMedios * 10 +
+      scoreZonas(zonas, ["CLARO", "CODIGO NET", "MES REFERENCIA"]);
+
+    if (sinaisFortes >= 1 || (sinaisMedios >= 2 && t.includes("CODIGO"))) {
+      scores.push(["contas-claro", score, "fatura Claro detectada"]);
     }
   }
 
-  // --- Requisição de Serviço / Locações ---
+  /* ── REQUISIÇÃO DE SERVIÇO / LOCAÇÕES ── */
   {
-    const sinais = contem(t, [
+    const sinaisFortes = conta(t, [
       "RG-SUP-15",
       "REQUISICAO DE SERVICO E LOCACOES",
-      "REQUISIÇÃO DE SERVIÇO E LOCAÇÕES",
+      "REQUISICAO DE SERVICO",
     ]);
-    if (sinais >= 1) {
-      scores.push([
-        "requisicao-servico",
-        sinais * 80,
-        "requisição de serviço identificada",
-      ]);
+    if (sinaisFortes >= 1) {
+      const score =
+        sinaisFortes * 90 +
+        scoreZonas(zonas, ["RG-SUP-15", "REQUISICAO DE SERVICO"]);
+      scores.push(["requisicao-servico", score, "requisição de serviço identificada"]);
     }
   }
 
-  // --- Requisição de Materiais ---
+  /* ── REQUISIÇÃO DE MATERIAIS ── */
   {
-    const sinais = contem(t, [
+    const sinaisFortes = conta(t, [
       "REQUISICAO DE MATERIAIS",
       "REQUISIÇÃO DE MATERIAIS",
     ]);
-    if (sinais >= 1) {
-      scores.push([
-        "requisicao-materiais",
-        sinais * 80,
-        "requisição de materiais identificada",
-      ]);
+    if (sinaisFortes >= 1) {
+      const score =
+        sinaisFortes * 90 +
+        scoreZonas(zonas, ["REQUISICAO DE MATERIAIS"]);
+      scores.push(["requisicao-materiais", score, "requisição de materiais identificada"]);
     }
   }
 
-  // --- Celular e Linha ---
+  /* ── CELULAR E LINHA ── */
   {
-    const sinais = contem(t, [
+    const sinaisFortes = conta(t, [
       "TELEFONIA MOVEL",
       "USO DE TELEFONIA MOVEL",
-      "CELULAR",
-      "IMEI",
-      "NUMERO DE LINHA",
       "DECLARACAO DE RESPONSABILIDADE POR USO DE TELEFONIA",
+      "TERMO DE RESPONSABILIDADE - CELULAR",
     ]);
-    if (sinais >= 2) {
-      scores.push(["celular", sinais * 18, "documento de celular/linha"]);
-    } else if (sinais >= 1 && (t.includes("LINHA") || t.includes("CHIPS"))) {
-      scores.push(["celular", 30, "possível celular/linha"]);
+    const sinaisMedios = conta(t, ["CELULAR", "IMEI", "CHIP", "LINHA MOVEL"]);
+    const score =
+      sinaisFortes * 60 +
+      sinaisMedios * 15 +
+      scoreZonas(zonas, ["CELULAR", "IMEI", "TELEFONIA"]);
+
+    if (sinaisFortes >= 1 || sinaisMedios >= 2) {
+      scores.push(["celular", score, "documento de celular/linha detectado"]);
     }
   }
 
-  // --- Termo de Devolução ---
+  /* ── TERMO DE DEVOLUÇÃO ── */
   {
-    const sinais = contem(t, [
+    const sinaisFortes = conta(t, [
       "TERMO DE DEVOLUCAO",
-      "DEVOLUCAO",
       "RETORNO DE EQUIPAMENTO",
-      "DEVOLVE",
+      "DEVOLUCAO DE EQUIPAMENTO",
     ]);
-    if (sinais >= 1) {
-      scores.push([
-        "devolucao",
-        sinais * 50,
-        "termo de devolução identificado",
-      ]);
+    const sinaisMedios = conta(t, ["DEVOLUCAO", "DEVOLVER", "DEVOLVE"]);
+    const score =
+      sinaisFortes * 70 +
+      sinaisMedios * 20 +
+      scoreZonas(zonas, ["DEVOLUCAO", "RETORNO"]);
+
+    if (sinaisFortes >= 1 || sinaisMedios >= 1) {
+      scores.push(["devolucao", score, "termo de devolução identificado"]);
     }
   }
 
-  // --- Termos com equipamento de TI ---
+  /* ── TERMOS DE EQUIPAMENTO TI ── */
   const ehTermoTi =
     t.includes("TERMO DE RESPONSABILIDADE") ||
     t.includes("ENTREGA E USO DE EQUIPAMENTO") ||
+    t.includes("DESCRICAO DO") ||
     (t.includes("EQUIPAMENTO") && t.includes("RESPONSABILIDADE"));
 
   if (ehTermoTi) {
-    // Nelmac
+    /* NELMAC */
+    if (/NELMAC\s*[:\-–]?\s*\d/.test(t) || t.includes("NELMAC")) {
+      const score =
+        80 + scoreZonas(zonas, ["NELMAC"]);
+      scores.push(["nelmac", score, "NELMAC detectado"]);
+    }
+
+    /* RÁDIO — tem série mas não tem PAT */
+    const temSerie =
+      /(?:NUMERO\s+DE\s+SERIE|SERIE|S\/N)\s*[:\-]?\s*[A-Z0-9]{4,}/i.test(t);
+    const temMarcaRadio =
+      conta(t, ["RADIO", "RÁDIO", "MOTOROLA", "KENWOOD", "ICOM", "HYTERA"]) >= 1;
+
+    if ((temSerie && temMarcaRadio) || conta(t, ["RADIO", "RÁDIO"]) >= 2) {
+      const score = 75 + scoreZonas(zonas, ["RADIO", "SERIE"]);
+      scores.push(["radio", score, "rádio com número de série detectado"]);
+    }
+
+    /* MONITOR */
     if (
-      /NELMAC\s*[:\-–]?\s*\d/.test(t) ||
-      (t.includes("NELMAC") && t.includes("EQUIPAMENTO"))
+      conta(t, ["MONITOR", "TELA", "DISPLAY"]) >= 1 &&
+      !t.includes("NOTEBOOK") &&
+      !t.includes("LAPTOP") &&
+      !t.includes("RADIO") &&
+      !t.includes("RÁDIO") &&
+      !t.includes("NELMAC")
     ) {
-      scores.push(["nelmac", 70, "NELMAC detectado no termo"]);
+      const score = 60 + scoreZonas(zonas, ["MONITOR"]);
+      scores.push(["monitor", score, "monitor detectado"]);
     }
 
-    // Rádio
-    const ehRadio =
-      contem(t, ["RADIO", "RÁDIO", "NUMERO DE SERIE", "MOTOROLA", "KENWOOD", "ICOM"]) >= 1 &&
-      (t.includes("SERIE") || t.includes("NÚMERO DE SÉRIE"));
-    if (ehRadio) {
-      scores.push(["radio", 65, "rádio com número de série detectado"]);
-    }
-
-    // Monitor
-    if (
-      (t.includes("MONITOR") &&
-        !t.includes("NOTEBOOK") &&
-        !t.includes("DESKTOP") &&
-        !t.includes("COMPUTADOR")) ||
-      (t.includes("MONITOR") && t.includes("PAT") && !t.includes("NELMAC"))
-    ) {
-      scores.push(["monitor", 55, "monitor detectado"]);
-    }
-
-    // Notebook
+    /* NOTEBOOK */
     if (
       t.includes("NOTEBOOK") ||
       t.includes("LAPTOP") ||
       (t.includes("COMPUTADOR") && t.includes("PORTATIL"))
     ) {
-      scores.push(["notebook", 60, "notebook detectado"]);
+      const score = 70 + scoreZonas(zonas, ["NOTEBOOK", "LAPTOP"]);
+      scores.push(["notebook", score, "notebook detectado"]);
     }
 
-    // Desktop
+    /* DESKTOP */
     if (
       t.includes("DESKTOP") ||
       t.includes("OPTIPLEX") ||
       t.includes("MICRO COMPUTADOR") ||
-      (t.includes("CPU") && !t.includes("NOTEBOOK")) ||
-      (t.includes("COMPUTADOR") && !t.includes("PORTATIL") && !t.includes("NOTEBOOK"))
+      (t.includes("COMPUTADOR") && !t.includes("PORTATIL") && !t.includes("NOTEBOOK")) ||
+      (t.includes("CPU") && !t.includes("NOTEBOOK") && !t.includes("RADIO"))
     ) {
-      scores.push(["desktop", 58, "desktop/computador detectado"]);
+      const score = 65 + scoreZonas(zonas, ["DESKTOP", "COMPUTADOR", "CPU"]);
+      scores.push(["desktop", score, "desktop detectado"]);
     }
 
-    // Fallback genérico: responsabilidade sem classificar
-    if (scores.filter(([, s]) => s > 0).length === 0 && ehTermoTi) {
-      scores.push([
-        "desktop",
-        20,
-        "termo de TI genérico — revisar manualmente",
-      ]);
+    /* Fallback genérico */
+    if (scores.filter(([, s]) => s > 0).length === 0) {
+      scores.push(["desktop", 20, "termo de TI genérico — revisar manualmente"]);
     }
   }
 
@@ -176,7 +221,5 @@ export function classificarDocumento(texto: string): ResultadoClassificacao {
 
   scores.sort((a, b) => b[1] - a[1]);
   const [tipo, score, motivo] = scores[0]!;
-
-  const confianca = Math.min(100, score);
-  return { tipo, confianca, motivo };
+  return { tipo, confianca: Math.min(100, Math.round(score)), motivo };
 }

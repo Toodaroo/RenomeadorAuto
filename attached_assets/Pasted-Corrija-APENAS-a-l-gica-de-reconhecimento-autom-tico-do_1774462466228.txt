@@ -1,0 +1,237 @@
+Corrija APENAS a lógica de reconhecimento automático dos documentos. Não refaça a UI. Não mexa no tema. Não mexa na autenticação. Não quebre o modo manual.
+
+PROBLEMA ATUAL:
+O sistema às vezes reconhece o tipo documental, mas falha em reconhecer corretamente:
+- nome do colaborador
+- objeto
+- PAT
+- NELMAC
+- SÉRIE
+- IMEI
+- competência e código da Claro
+
+CAUSA PROVÁVEL:
+A lógica atual está genérica demais, tentando extrair tudo com um fluxo único de OCR + regex.
+Isso não funciona bem para meus documentos escaneados.
+
+QUERO QUE VOCÊ REESTRUTURE A EXTRAÇÃO AUTOMÁTICA EM 2 ETAPAS:
+
+ETAPA 1 — CLASSIFICAÇÃO DO TIPO
+Primeiro classifique o documento com score por tipo.
+Use:
+- título principal
+- cabeçalho
+- palavras-chave fortes
+- contexto visual/textual
+- páginas mais relevantes
+- peso maior para textos grandes e recorrentes
+- peso menor para rodapés, propaganda, QR code, assinaturas, carimbos e observações secundárias
+
+Tipos:
+- Desktop
+- Notebook
+- Monitor
+- Rádio
+- Nelmac
+- Celular e Linha
+- Termo de Devolução
+- Requisição de Materiais
+- Requisição de Serviço / Locações
+- Contas da Claro
+
+ETAPA 2 — EXTRAÇÃO ESPECÍFICA POR TIPO
+Depois que o tipo for definido, rodar um extrator específico daquele tipo.
+NÃO tentar extrair todos os campos com uma regra genérica.
+
+REGRAS DE EXTRAÇÃO POR TIPO
+
+1. CONTAS DA CLARO
+Sinais fortes:
+- Claro
+- Código
+- Código NET
+- Mês Referência
+- Mês:
+- nota fiscal
+- telecomunicações
+
+Extrair:
+- código da conta
+- remover prefixo 003/
+- competência MMYYYY a partir do mês/ano
+
+Exemplo:
+003/406077330 -> 406077330
+Fevereiro/2026 -> 032026
+
+Regex sugeridas:
+- código: /(c[oó]digo(?:\s*net)?\s*[:\-]?\s*)(003\/)?(\d{6,12})/i
+- mês referência: /(m[eê]s(?:\s*refer[êe]ncia)?\s*[:\-]?\s*)(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s*\/\s*(20\d{2})/i
+
+IMPORTANTE:
+Ignorar propaganda, QR code, blocos promocionais e valores como “Internet 136,58”.
+
+2. REQUISIÇÃO DE SERVIÇO / LOCAÇÕES
+Sinais fortes:
+- RG-SUP-15
+- REQUISIÇÃO DE SERVIÇO E LOCAÇÕES
+
+Extrair:
+- objeto principal do serviço
+
+Regra:
+- procurar primeiro nas linhas logo abaixo do título principal
+- se não achar, buscar no campo/linha de descrição do serviço
+- ignorar assinatura, observações e dados administrativos
+
+3. REQUISIÇÃO DE MATERIAIS
+Sinais fortes:
+- REQUISIÇÃO DE MATERIAIS
+
+Extrair:
+- objeto principal do pedido
+
+Regra:
+- procurar item/material solicitado na área central do documento
+- ignorar campos administrativos, datas, aprovações e assinaturas
+
+4. NOTEBOOK / DESKTOP / MONITOR
+Sinais fortes:
+- TERMO DE RESPONSABILIDADE
+- TERMO DE NOTEBOOK
+- TERMO DE MONITOR
+- DESCRIÇÃO DO(S) EQUIPAMENTO(S)
+
+Extrair:
+- nome do colaborador
+- todos os PATs
+
+Regex PAT robusta:
+- /P\s*A\s*T\s*[:\-]?\s*(\d{2,6})/gi
+- aceitar:
+  PAT414
+  PAT 414
+  PAT: 414
+
+Regra:
+- deduplicar PATs
+- manter ordem de aparição
+- se houver mais de um PAT, concatenar todos
+- classificar pelo item principal, não pelo acessório
+
+5. RÁDIO
+Sinais fortes:
+- RADIO
+- RÁDIO
+- NÚMERO DE SÉRIE
+- SERIE / SÉRIE
+
+Extrair:
+- nome do colaborador
+- uma ou mais séries
+
+Regex série robusta:
+- /S[ÉE]RIE\s*[:\-]?\s*([A-Z0-9\-]{5,})/gi
+
+6. NELMAC
+Extrair:
+- nome do colaborador
+- um ou mais números NELMAC
+- PAT extra opcional, quando existir no mesmo documento
+
+Regex:
+- /NELMAC\s*[:\-]?\s*(\d{2,8})/gi
+- PAT também deve ser extraído neste tipo, se aparecer
+
+7. CELULAR E LINHA
+Sinais:
+- telefonia móvel
+- celular
+- imei
+- linha
+
+Extrair:
+- nome do colaborador
+
+Mas o nome final padronizado continua:
+TERMO DE RESPONSABILIDADE - {NOME}
+
+8. TERMO DE DEVOLUÇÃO
+Extrair:
+- nome
+- múltiplos identificadores misturados:
+  - PAT
+  - NELMAC
+  - SÉRIE
+  - IMEI
+
+Regex IMEI:
+- /IMEI\s*[:\-]?\s*(\d{10,20})/gi
+
+EXTRAÇÃO DO NOME DO COLABORADOR
+Criar função separada para nome.
+Não usar regex genérica solta.
+
+Estratégia:
+- procurar perto de labels como:
+  nome
+  colaborador
+  responsável
+  recebedor
+  usuário
+- priorizar linhas com 2 a 6 palavras em maiúsculas
+- rejeitar linhas que contenham:
+  CONSORCIO
+  CLARO
+  CNPJ
+  CPF/CNPJ
+  TELECOM
+  ENDEREÇO
+  SÃO PAULO
+  VENCIMENTO
+  CLIENTE
+- rejeitar nomes institucionais
+- se houver baixa confiança, deixar em branco e marcar REVISAR
+
+OBJETO
+Criar função separada para “objeto”.
+Não tentar reaproveitar lógica de nome.
+Para requisições, pegar o conteúdo principal do serviço/material, não o título do documento.
+
+CONFIANÇA E STATUS
+Quero status simples:
+- PRONTO
+- REVISAR
+- ERRO
+
+Regras:
+- se reconheceu tipo, mas faltou nome/objeto/identificador obrigatório -> REVISAR
+- se reconheceu parcialmente com dúvida -> REVISAR
+- não inventar valores
+
+ARQUITETURA
+Separe em módulos:
+- classifyDocument()
+- extractFieldsByType()
+- extractPersonName()
+- extractObject()
+- extractPATs()
+- extractNelmacs()
+- extractSeries()
+- extractIMEIs()
+- extractClaroFields()
+- normalizeOutput()
+
+IMPORTANTE:
+Não use um parser único para todos os documentos.
+Primeiro classifique.
+Depois extraia por tipo.
+
+QUERO QUE VOCÊ:
+1. refatore apenas a lógica automática
+2. preserve a UI atual
+3. preserve o modo manual
+4. preserve login e tema
+5. corrija a lógica para meus casos reais
+6. mostre claramente quais arquivos/funções foram alterados
+7. garanta que o sistema marque REVISAR quando não tiver confiança suficiente
