@@ -1,0 +1,79 @@
+Agora quero que você EVOLUA o projeto atual sem recomeçar do zero e sem quebrar o que já está funcionando.
+
+IMPORTANTE:
+- Preserve toda a interface atual.
+- Preserve upload, cards, formulários, preview do nome, preview embutido do PDF e downloads.
+- Não remova nada funcional.
+- Nesta etapa, foque APENAS na proteção por senha.
+- Não implementar OCR ainda.
+
+OBJETIVO DESTA ETAPA:
+Adicionar uma tela de acesso por senha antes de entrar na aplicação, usando variável de ambiente e uma solução simples, mas real.
+
+SENHA:
+Cml2@2026
+
+==================================================
+REQUISITOS DE SEGURANÇA
+==================================================
+
+- NÃO deixar a senha hardcoded exposta no frontend
+- usar variável de ambiente
+- proteger o acesso à aplicação principal
+- usar uma solução simples, mas real
+- se o projeto atual for 100% client-side, adaptar para incluir uma camada mínima server-side segura
+- pode usar backend leve, middleware, rota de autenticação simples, session/cookie, ou equivalente
+- não fazer segurança teatral
+- não exagerar na complexidade
+- manter compatibilidade com publicação futura no Replit
+
+==================================================
+REQUISITOS FUNCIONAIS
+==================================================
+
+1. Criar tela de login:
+- campo de senha
+- botão entrar
+- mensagem de erro para senha inválida
+- visual consistente com o tema atual do projeto
+
+2. Após autenticação correta:
+- liberar acesso à aplicação
+- manter sessão
+- impedir acesso direto à rota protegida sem autenticação
+
+3. Variável de ambiente:
+- a senha deve vir do .env
+- criar instruções claras para configuração
+- usar nome de variável simples e intuitivo
+
+==================================================
+UX
+==================================================
+
+- tela limpa e profissional
+- mensagens em português do Brasil
+- erro amigável quando a senha estiver incorreta
+- manter identidade visual Solo Leveling do projeto
+- não deixar a tela de login com visual genérico
+
+==================================================
+ARQUITETURA
+==================================================
+
+- implementar da forma mais compatível com o projeto atual
+- se estiver em React puro, adaptar minimamente para suportar isso corretamente
+- não quebrar a aplicação principal
+- não mexer desnecessariamente na estrutura do app
+
+==================================================
+ENTREGA DESTA ETAPA
+==================================================
+
+Quero que você:
+1. implemente o login por senha
+2. explique rapidamente como a autenticação foi estruturada
+3. mostre quais arquivos foram criados/alterados
+4. forneça exemplo de .env
+5. garanta que a senha não fique exposta no bundle frontend
+6. preserve tudo que já funciona

@@ -1,12 +1,13 @@
-import { Sun, Moon, FileText } from "lucide-react";
+import { Sun, Moon, FileText, LogOut } from "lucide-react";
 import type { Theme } from "@/hooks/useTheme";
 
 interface HeaderProps {
   theme: Theme;
   onToggleTheme: () => void;
+  onLogout: () => void;
 }
 
-export function Header({ theme, onToggleTheme }: HeaderProps) {
+export function Header({ theme, onToggleTheme, onLogout }: HeaderProps) {
   return (
     <header className="border-b border-border bg-card/80 backdrop-blur-md sticky top-0 z-30">
       <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -18,7 +19,7 @@ export function Header({ theme, onToggleTheme }: HeaderProps) {
             </div>
           </div>
           <div>
-            <h1 className="text-gradient font-bold text-lg leading-tight tracking-tight">
+            <h1 className="text-gradient font-bold text-lg leading-tight tracking-tight select-none">
               Renomeador TI
             </h1>
             <p className="text-xs text-muted-foreground leading-none">
@@ -38,6 +39,15 @@ export function Header({ theme, onToggleTheme }: HeaderProps) {
             ) : (
               <Moon className="h-4 w-4" />
             )}
+          </button>
+
+          <button
+            onClick={onLogout}
+            aria-label="Sair da sessão"
+            title="Sair"
+            className="p-2 rounded-xl border border-border bg-muted hover:bg-destructive/10 hover:border-destructive/30 text-muted-foreground hover:text-destructive transition-all"
+          >
+            <LogOut className="h-4 w-4" />
           </button>
         </div>
       </div>
