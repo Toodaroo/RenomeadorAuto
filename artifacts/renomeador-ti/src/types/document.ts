@@ -1,3 +1,5 @@
+import type { OcrStatus, OcrProgresso } from "./ocr";
+
 export type DocumentType =
   | "desktop"
   | "notebook"
@@ -120,4 +122,7 @@ export interface ArquivoItem {
   tipoDocumental: DocumentType | "";
   formulario: Partial<FormularioData>;
   previewAberto: boolean;
+  ocrStatus: OcrStatus;
+  ocrProgresso: OcrProgresso;
+  ocrMotivo?: string;
 }

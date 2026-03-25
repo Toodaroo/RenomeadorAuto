@@ -8,6 +8,9 @@ import {
   CheckCircle,
   AlertCircle,
   ChevronDown,
+  Wand2,
+  Loader2,
+  Info,
 } from "lucide-react";
 import type { ArquivoItem, DocumentType } from "@/types/document";
 import { DOCUMENT_TYPES, DOCUMENT_TYPE_LABELS } from "@/types/document";
@@ -24,7 +27,39 @@ interface CardArquivoProps {
   onAtualizarTipo: (tipo: DocumentType) => void;
   onAtualizarFormulario: (dados: Partial<FormularioData>) => void;
   onLimpar: () => void;
+  onAutoPreenchimento: () => void;
 }
+
+const STATUS_CONFIG = {
+  idle: null,
+  processando: {
+    cor: "text-arcano",
+    bg: "bg-arcano/10 border-arcano/30",
+    icone: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
+  },
+  pronto: {
+    cor: "text-success",
+    bg: "bg-success/10 border-success/30",
+    icone: <CheckCircle className="h-3.5 w-3.5" />,
+  },
+  revisar: {
+    cor: "text-warning",
+    bg: "bg-warning/10 border-warning/30",
+    icone: <AlertCircle className="h-3.5 w-3.5" />,
+  },
+  erro: {
+    cor: "text-destructive",
+    bg: "bg-destructive/10 border-destructive/30",
+    icone: <AlertCircle className="h-3.5 w-3.5" />,
+  },
+};
+
+const STATUS_LABELS = {
+  processando: "Processando...",
+  pronto: "Auto preenchido",
+  revisar: "Revisar",
+  erro: "Erro no OCR",
+};
 
 export function CardArquivo({
   arquivo,
@@ -32,12 +67,16 @@ export function CardArquivo({
   onAtualizarTipo,
   onAtualizarFormulario,
   onLimpar,
+  onAutoPreenchimento,
 }: CardArquivoProps) {
   const [previewAberto, setPreviewAberto] = useState(false);
 
   const resultado = gerarNomeFinal(arquivo.formulario, arquivo.extensao);
   const temTipo = arquivo.tipoDocumental !== "";
   const pronto = resultado.valido;
+  const isProcessando = arquivo.ocrStatus === "processando";
+  const statusConfig =
+    arquivo.ocrStatus !== "idle" ? STATUS_CONFIG[arquivo.ocrStatus] : null;
 
   return (
     <>
@@ -46,23 +85,37 @@ export function CardArquivo({
           rounded-2xl border transition-all duration-300
           ${pronto
             ? "border-success/40 bg-card shadow-success-glow"
-            : temTipo
-            ? "border-border bg-card hover:border-primary/40"
-            : "border-border bg-card hover:border-border"
+            : arquivo.ocrStatus === "revisar"
+            ? "border-warning/30 bg-card"
+            : arquivo.ocrStatus === "erro"
+            ? "border-destructive/30 bg-card"
+            : "border-border bg-card hover:border-primary/40"
           }
         `}
       >
         <div className="p-4">
+          {/* ── Cabeçalho ── */}
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <div
                 className={`
-                  shrink-0 rounded-xl p-2.5 
-                  ${pronto ? "bg-success/10" : "bg-muted"}
+                  shrink-0 rounded-xl p-2.5 transition-colors
+                  ${pronto
+                    ? "bg-success/10"
+                    : arquivo.ocrStatus === "revisar"
+                    ? "bg-warning/10"
+                    : "bg-muted"
+                  }
                 `}
               >
                 <File
-                  className={`h-5 w-5 ${pronto ? "text-success" : "text-muted-foreground"}`}
+                  className={`h-5 w-5 ${
+                    pronto
+                      ? "text-success"
+                      : arquivo.ocrStatus === "revisar"
+                      ? "text-warning"
+                      : "text-muted-foreground"
+                  }`}
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -72,20 +125,31 @@ export function CardArquivo({
                 >
                   {arquivo.nomeOriginal}
                 </p>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   <span className="text-xs text-muted-foreground">
                     {formatarTamanho(arquivo.tamanho)}
                   </span>
-                  <span className="text-xs text-muted-foreground">·</span>
+                  <span className="text-muted-foreground text-xs">·</span>
                   <span className="text-xs font-mono text-primary/70 uppercase">
                     {arquivo.extensao.replace(".", "") || "sem ext"}
                   </span>
                   {pronto && (
                     <>
-                      <span className="text-xs text-muted-foreground">·</span>
+                      <span className="text-muted-foreground text-xs">·</span>
                       <span className="flex items-center gap-1 text-xs text-success font-medium">
                         <CheckCircle className="h-3 w-3" />
-                        Pronto
+                        Pronto para baixar
+                      </span>
+                    </>
+                  )}
+                  {statusConfig && !pronto && arquivo.ocrStatus !== "idle" && (
+                    <>
+                      <span className="text-muted-foreground text-xs">·</span>
+                      <span
+                        className={`flex items-center gap-1 text-xs font-medium ${statusConfig.cor}`}
+                      >
+                        {statusConfig.icone}
+                        {STATUS_LABELS[arquivo.ocrStatus as keyof typeof STATUS_LABELS]}
                       </span>
                     </>
                   )}
@@ -94,6 +158,28 @@ export function CardArquivo({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={onAutoPreenchimento}
+                disabled={isProcessando}
+                aria-label="Auto preencher com OCR"
+                title="Auto preencher com OCR"
+                className={`
+                  flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium
+                  border transition-all duration-200
+                  ${isProcessando
+                    ? "border-arcano/30 bg-arcano/5 text-arcano cursor-not-allowed"
+                    : "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 hover:border-primary/50"
+                  }
+                `}
+              >
+                {isProcessando ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                {isProcessando ? "Processando..." : "Auto preencher"}
+              </button>
+
               <button
                 onClick={() => setPreviewAberto(true)}
                 aria-label="Visualizar PDF"
@@ -121,6 +207,41 @@ export function CardArquivo({
             </div>
           </div>
 
+          {/* ── Progresso OCR ── */}
+          {isProcessando && (
+            <div className="mt-3 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-arcano font-medium">
+                  {arquivo.ocrProgresso.etapa || "Iniciando..."}
+                </span>
+                <span className="text-xs font-mono text-arcano">
+                  {arquivo.ocrProgresso.porcentagem}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-arcano transition-all duration-300"
+                  style={{ width: `${arquivo.ocrProgresso.porcentagem}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ── Aviso pós OCR ── */}
+          {arquivo.ocrStatus === "revisar" && arquivo.ocrMotivo && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2">
+              <Info className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
+              <p className="text-xs text-warning">{arquivo.ocrMotivo}</p>
+            </div>
+          )}
+          {arquivo.ocrStatus === "erro" && arquivo.ocrMotivo && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+              <AlertCircle className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-xs text-destructive">{arquivo.ocrMotivo}</p>
+            </div>
+          )}
+
+          {/* ── Tipo Documental ── */}
           <div className="mt-4">
             <label className="block text-xs font-medium text-muted-foreground mb-1.5">
               Tipo Documental
@@ -128,7 +249,9 @@ export function CardArquivo({
             <div className="relative">
               <select
                 value={arquivo.tipoDocumental}
-                onChange={(e) => onAtualizarTipo(e.target.value as DocumentType)}
+                onChange={(e) =>
+                  onAtualizarTipo(e.target.value as DocumentType)
+                }
                 className="w-full appearance-none rounded-lg border border-border bg-background px-3 py-2 pr-8 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all cursor-pointer"
               >
                 <option value="">Selecione o tipo documental...</option>
@@ -142,6 +265,7 @@ export function CardArquivo({
             </div>
           </div>
 
+          {/* ── Formulário Dinâmico ── */}
           {temTipo && (
             <div className="mt-4 pt-4 border-t border-border/60">
               <FormularioDinamico
@@ -152,6 +276,7 @@ export function CardArquivo({
             </div>
           )}
 
+          {/* ── Preview do nome + Botão download ── */}
           <div className="mt-4 pt-4 border-t border-border/60">
             <div className="flex items-start justify-between gap-3">
               <div className="flex-1 min-w-0">
@@ -201,7 +326,11 @@ export function CardArquivo({
                     : "bg-muted text-muted-foreground cursor-not-allowed opacity-50"
                   }
                 `}
-                title={resultado.valido ? "Baixar arquivo renomeado" : "Preencha todos os campos obrigatórios"}
+                title={
+                  resultado.valido
+                    ? "Baixar arquivo renomeado"
+                    : "Preencha todos os campos obrigatórios"
+                }
               >
                 <Download className="h-4 w-4" />
                 Baixar

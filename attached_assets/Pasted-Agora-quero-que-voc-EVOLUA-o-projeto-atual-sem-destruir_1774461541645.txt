@@ -1,0 +1,275 @@
+Agora quero que você EVOLUA o projeto atual sem destruir o que já existe.
+
+IMPORTANTE:
+- Não recomece do zero.
+- Não remova o fluxo manual já pronto.
+- Não quebre login, tema, preview embutido nem downloads.
+- Nesta etapa, implemente o modo automático com OCR, heurística e revisão humana.
+- O sistema deve continuar permitindo correção manual antes do download.
+
+CONTEXTO CRÍTICO:
+Os documentos reais muitas vezes NÃO são PDFs com texto nativo.
+Muitos são PDFs escaneados, compostos por imagens.
+
+Portanto:
+- não depender apenas de extração de texto do PDF
+- tratar PDF como imagem quando necessário
+- renderizar páginas em canvas/imagem
+- aplicar OCR na imagem
+- tolerar escaneamento ruim, ruído, rotação, carimbos, assinaturas e tabelas
+
+OBJETIVO DESTA ETAPA:
+Adicionar modo automático real com OCR, classificação automática, preenchimento do formulário e revisão humana antes do download.
+
+==================================================
+COMPORTAMENTO ESPERADO
+==================================================
+
+1. O usuário envia o arquivo
+2. Pode clicar em “Auto preencher”
+3. O sistema:
+- renderiza páginas do PDF
+- aplica OCR
+- tenta classificar o tipo documental
+- tenta extrair campos
+- preenche o formulário correspondente
+- gera nome sugerido
+- marca status do arquivo
+
+Status:
+- PRONTO
+- REVISAR
+- ERRO
+
+IMPORTANTE:
+Prefira sugerir parcialmente e marcar REVISAR do que inventar dados errados.
+
+==================================================
+STACK SUGERIDA
+==================================================
+
+- pdfjs-dist para renderização
+- Tesseract.js para OCR no navegador
+- pipeline organizado em módulos
+- funções separadas para:
+  - OCR
+  - pré-processamento
+  - classificação
+  - extração de campos
+  - consolidação
+  - geração do nome final
+
+==================================================
+PIPELINE
+==================================================
+
+1. carregar PDF
+2. renderizar página 1
+3. aplicar pré-processamento visual quando útil:
+   - grayscale
+   - contraste
+   - sharpen leve
+   - binarização opcional
+4. aplicar OCR
+5. classificar tipo documental
+6. extrair campos
+7. se necessário analisar páginas seguintes
+8. consolidar resultado
+9. preencher formulário
+10. gerar preview do nome
+11. marcar status
+
+==================================================
+HEURÍSTICAS DE CLASSIFICAÇÃO
+==================================================
+
+1. Contas da Claro
+Sinais:
+- Claro
+- Código
+- Código NET
+- Mês Referência
+- Mês:
+- fatura
+- telecomunicações
+
+Extrair:
+- código da conta
+- remover prefixo 003/ quando existir
+- competência em MMYYYY
+
+Meses:
+- Janeiro = 01
+- Fevereiro = 02
+- Março = 03
+- Abril = 04
+- Maio = 05
+- Junho = 06
+- Julho = 07
+- Agosto = 08
+- Setembro = 09
+- Outubro = 10
+- Novembro = 11
+- Dezembro = 12
+
+2. Requisição de Serviço / Locações
+Sinais:
+- RG-SUP-15
+- REQUISIÇÃO DE SERVIÇO E LOCAÇÕES
+
+3. Requisição de Materiais
+Sinais:
+- REQUISIÇÃO DE MATERIAIS
+
+4. Rádio
+Sinais:
+- RADIO
+- RÁDIO
+- NÚMERO DE SÉRIE
+- SERIE / SÉRIE
+- equipamento Motorola ou similares
+
+Extrair:
+- nome do colaborador
+- uma ou mais séries
+
+5. Termos com equipamento de tecnologia
+Sinais:
+- TERMO DE RESPONSABILIDADE
+- ENTREGA E USO DE EQUIPAMENTO DE TECNOLOGIA
+- DESCRIÇÃO DO(S) EQUIPAMENTO(S)
+
+Subclassificação:
+- se aparecer NOTEBOOK como item principal -> Notebook
+- se aparecer DESKTOP / OPTIPLEX / MICRO COMPUTADOR / CPU -> Desktop
+- se claramente for monitor -> Monitor
+- se houver NELMAC -> Nelmac
+- se houver rádio e série -> Rádio
+
+6. Celular e Linha
+Sinais:
+- TELEFONIA MÓVEL
+- USO DE TELEFONIA MÓVEL
+- CELULAR
+- IMEI
+- número de linha
+- declaração de responsabilidade por uso de telefonia móvel
+
+Mas o nome final deve ser:
+TERMO DE RESPONSABILIDADE - {NOME}
+
+7. Termo de Devolução
+Sinais:
+- TERMO DE DEVOLUÇÃO
+- devolução
+- retorno de equipamento
+
+Extrair:
+- nome
+- identificadores PAT / NELMAC / SÉRIE / IMEI
+
+==================================================
+REGRAS REAIS IMPORTANTES DOS MEUS DOCUMENTOS
+==================================================
+
+1. Os documentos podem ser escaneados e ter muito ruído visual.
+
+2. O nome final deve seguir o PADRÃO OFICIAL, mesmo quando o título visual do documento for diferente.
+
+3. Em documentos com equipamento principal + acessório no mesmo termo:
+- classificar pelo item principal
+- agregar identificadores relevantes no mesmo nome final
+- não dividir em múltiplos arquivos
+
+4. Conta da Claro:
+- existe padrão em que o código vem como 003/406077330
+- no nome final deve virar apenas 406077330
+- a competência deve ser convertida para MMYYYY
+- exemplo final: 032026 - 406077330
+
+5. Termos com NELMAC:
+- podem conter um ou mais números NELMAC
+- também podem conter PAT adicional
+- o tipo Nelmac precisa aceitar isso corretamente
+
+6. Termos de Rádio:
+- podem conter uma ou mais séries
+- o nome final deve usar:
+  TERMO DE RADIO - {NOME} - SÉRIE {s1} - SÉRIE {s2}
+
+7. Notebook / Desktop / Monitor:
+- o sistema deve identificar o tipo principal corretamente
+- se houver vários patrimônios no mesmo termo, agregar todos
+- manter ordem coerente
+
+8. Celular e Linha:
+- mesmo que o documento visual traga termos diferentes, o nome final padronizado deve ser:
+  TERMO DE RESPONSABILIDADE - {NOME}
+
+9. Termo de Devolução:
+- pode misturar PAT, NELMAC, SÉRIE e IMEI
+- o sistema deve extrair tudo o que fizer sentido
+- não inventar dados ausentes
+
+==================================================
+EXTRAÇÃO DO NOME DO COLABORADOR
+==================================================
+
+Criar estratégia robusta para extrair nome do colaborador:
+- evitar nome de empresa/instituição
+- preferir nome civil completo
+- procurar em linhas de responsável/colaborador/recebedor/usuário
+- converter para maiúsculas
+- se não tiver confiança mínima, deixar em branco e marcar REVISAR
+
+==================================================
+INTERFACE
+==================================================
+
+- adicionar botão “Auto preencher”
+- mostrar progresso de OCR por arquivo
+- mostrar status visual discreto e útil
+- não poluir a interface
+- preencher o formulário para o usuário revisar
+- destacar campos auto preenchidos quando fizer sentido
+- permitir editar tudo manualmente depois
+
+==================================================
+MELHORIAS DE LÓGICA
+==================================================
+
+- melhorar regex
+- melhorar priorização por contexto
+- melhorar classificação por título principal versus texto solto
+- ignorar ruídos como:
+  - rodapé
+  - assinatura
+  - carimbo
+  - texto jurídico secundário
+  - linhas e tabelas irrelevantes
+- melhorar escolha do nome do colaborador
+- evitar falso positivo com nomes institucionais
+
+==================================================
+QUALIDADE DE IMPLEMENTAÇÃO
+==================================================
+
+- revisar a arquitetura dos parsers
+- centralizar regras por tipo documental
+- deixar fácil adicionar novos tipos no futuro
+- deixar lógica de parsing mais manutenível
+- manter o modo manual funcionando perfeitamente
+
+==================================================
+ENTREGA DESTA ETAPA
+==================================================
+
+Quero que você:
+1. implemente OCR
+2. implemente classificação automática
+3. implemente auto preenchimento com revisão humana
+4. refine as heurísticas para os casos reais acima
+5. mantenha login, preview, tema, manual e downloads funcionando
+6. mostre quais módulos/arquivos foram criados ou ajustados
+7. não refatore por refatorar
+8. foque na precisão real do meu caso de uso

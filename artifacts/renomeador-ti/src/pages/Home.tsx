@@ -14,6 +14,7 @@ export function Home() {
     atualizarTipo,
     atualizarFormulario,
     limparFormulario,
+    iniciarOcr,
   } = useArquivos();
 
   const prontos = arquivos.filter((a) =>
@@ -27,7 +28,9 @@ export function Home() {
           Upload de Documentos
         </h2>
         <p className="text-sm text-muted-foreground">
-          Selecione os PDFs, escolha o tipo documental e preencha os dados para renomear.
+          Envie os PDFs, clique em{" "}
+          <strong className="text-primary font-semibold">Auto preencher</strong>{" "}
+          para OCR automático ou preencha manualmente.
         </p>
       </div>
 
@@ -65,6 +68,7 @@ export function Home() {
                 atualizarFormulario(arquivo.id, dados)
               }
               onLimpar={() => limparFormulario(arquivo.id)}
+              onAutoPreenchimento={() => iniciarOcr(arquivo.id)}
             />
           ))}
         </div>
