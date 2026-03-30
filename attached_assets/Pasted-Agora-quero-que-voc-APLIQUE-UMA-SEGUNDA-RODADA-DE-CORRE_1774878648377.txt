@@ -1,0 +1,272 @@
+Agora quero que você APLIQUE UMA SEGUNDA RODADA DE CORREÇÕES FINAS apenas na lógica automática já existente.
+
+IMPORTANTE:
+- Não recomece o projeto.
+- Não altere a UI.
+- Não altere o tema.
+- Não altere autenticação.
+- Não quebre o modo manual.
+- Não mexa no preview do PDF.
+- Não mexa nos downloads.
+- Preserve as correções anteriores.
+- Foque somente em corrigir os erros finos abaixo.
+
+OBJETIVO:
+Corrigir casos em que o tipo documental já foi reconhecido, mas o preenchimento automático ainda está incompleto ou misturando campos errados.
+
+==================================================
+1. NOTEBOOK — AGREGAÇÃO COMPLETA DOS PATRIMÔNIOS DO TERMO
+==================================================
+
+PROBLEMA ATUAL:
+- o sistema colocou o termo corretamente
+- o nome do colaborador foi preenchido corretamente
+- porém não conferiu o termo inteiro
+- não adicionou o monitor que também faz parte do mesmo documento e também possui patrimônio
+
+CORREÇÃO OBRIGATÓRIA:
+Para NOTEBOOK, não extrair apenas o primeiro patrimônio encontrado.
+O parser deve ler TODO o bloco “DESCRIÇÃO DO(S) EQUIPAMENTO(S)” da página 1 e agregar todos os patrimônios do mesmo termo.
+
+REGRA:
+- se o termo principal for Notebook, o nome final continua sendo:
+  TERMO DE NOTEBOOK - {NOME} - PAT{...} - PAT{...}
+- porém ele deve incluir também patrimônios adicionais do mesmo termo, mesmo que sejam de monitor/acessório associado
+- exemplo de comportamento esperado:
+  se houver notebook com CML2-903 e monitor com CML2-951 no mesmo termo, o nome final deve conter ambos:
+  PAT903 e PAT951
+
+IMPLEMENTAÇÃO:
+- no parser de Notebook, varrer todas as linhas da descrição da página 1
+- extrair todos os identificadores do bloco
+- normalizar CML2-903 -> PAT903
+- normalizar CML2-951 -> PAT951
+- deduplicar
+- manter ordem de aparição
+- não parar no primeiro match
+
+IMPORTANTE:
+- classificar pelo item principal = NOTEBOOK
+- mas agregar os patrimônios extras do mesmo termo
+
+==================================================
+2. RÁDIO — NOME NÃO PODE HERDAR TEXTO DO CABEÇALHO
+==================================================
+
+PROBLEMA ATUAL:
+- o nome do colaborador foi montado de forma errada
+- ao inserir o nome, o sistema adicionou “Termo de Responsabilidade” junto
+
+CORREÇÃO OBRIGATÓRIA:
+No tipo Rádio, o nome do colaborador deve vir EXCLUSIVAMENTE do valor após o label:
+“Nome do usuário:”
+
+REGRA:
+- o cabeçalho “TERMO DE RESPONSABILIDADE...”
+- o subtítulo “RECEBIMENTO DO EQUIPAMENTO”
+- e qualquer texto do topo da página
+NUNCA podem entrar no campo de nome
+
+IMPLEMENTAÇÃO:
+- no parser de Rádio, criar extração restrita por label
+- localizar a linha “Nome do usuário:”
+- capturar apenas o texto à direita do label
+- limpar resíduos do OCR
+- rejeitar automaticamente qualquer candidato que contenha:
+  - TERMO
+  - RESPONSABILIDADE
+  - EQUIPAMENTO
+  - RECEBIMENTO
+  - CÓDIGO
+  - REVISÃO
+
+REGRAS DE LIMPEZA:
+- se o nome capturado tiver palavras do cabeçalho, descartar e marcar REVISAR
+- não concatenar linhas acima
+- não unir o label com o valor
+- resultado final deve ficar só com o nome civil do colaborador
+
+==================================================
+3. DEVOLUÇÃO — NOME DEVE VIR SOMENTE DO CAMPO "NOME"
+==================================================
+
+PROBLEMA ATUAL:
+- o nome do colaborador foi preenchido de forma incorreta
+- o sistema colocou algo como:
+  TORES TUA ID DE TECNOLOGIA
+
+CAUSA PROVÁVEL:
+- o OCR está capturando fragmentos do cabeçalho
+  “TERMO DE DEVOLUÇÃO DE USO DE EQUIPAMENTO DE TECNOLOGIA”
+- e usando isso como nome
+
+CORREÇÃO OBRIGATÓRIA:
+No tipo Devolução, o nome do colaborador deve vir SOMENTE do campo de formulário “Nome”.
+
+IMPLEMENTAÇÃO:
+- criar extração por região do formulário superior
+- localizar o label “Nome”
+- capturar apenas o valor da caixa/campo logo abaixo ou ao lado
+- não usar OCR do cabeçalho como fallback de nome
+- não usar assinatura como fallback principal
+
+REGRA DE BLOQUEIO:
+Se o texto candidato ao nome contiver palavras como:
+- DEVOLUÇÃO
+- EQUIPAMENTO
+- TECNOLOGIA
+- USO
+- TERMO
+então esse texto deve ser rejeitado como nome inválido
+
+SE O CAMPO NOME FALHAR:
+- marcar REVISAR
+- não preencher com texto aleatório do cabeçalho
+
+==================================================
+4. REQUISIÇÃO DE MATERIAIS — OBJETO DEVE VIR DO CAMPO CERTO
+==================================================
+
+PROBLEMA ATUAL:
+- o objeto veio incorreto
+- o sistema colocou algo como:
+  E Y= BS NT ES ETS
+- sendo que o correto era algo relacionado a baterias e nobreak
+
+CORREÇÃO OBRIGATÓRIA:
+No tipo Requisição de Materiais, o objeto deve ser extraído de forma estruturada e com prioridade correta.
+
+PRIORIDADE DO OBJETO:
+1. campo visual “EQUIPAMENTO”
+2. itens da tabela de materiais
+3. observações, apenas como fallback final
+
+REGRA:
+- se o campo “EQUIPAMENTO” estiver legível, ele deve ter prioridade máxima
+- exemplo:
+  EQUIPAMENTO: NOBREAK E FERRAMENTA
+- se a tabela mostrar itens principais como baterias para nobreak, isso pode complementar ou validar o objeto
+- o sistema deve produzir um objeto limpo e útil, não lixo de OCR
+
+IMPLEMENTAÇÃO:
+- criar função extractObjectFromMaterialRequest()
+- ler a região do cabeçalho estruturado onde fica o campo EQUIPAMENTO
+- usar OCR restrito nessa região
+- normalizar para MAIÚSCULAS
+- se OCR do campo EQUIPAMENTO vier confiável, usar ele
+- se vier ruim, usar as linhas principais da coluna “DESCRIÇÃO DOS MATERIAIS”
+- ao montar fallback, priorizar palavras úteis como:
+  - BATERIA
+  - NOBREAK
+  - ESTABILIZADOR
+  - FERRAMENTA
+- ignorar completamente:
+  - carimbos
+  - assinaturas
+  - endereço de entrega
+  - conferido/recebido
+  - aprovado por
+  - documentos anexos
+  - revisões
+  - código
+  - números soltos sem contexto
+
+REGRA DE SANIDADE:
+Se o objeto final tiver muitos símbolos, caracteres quebrados ou sequência sem sentido, descartar e marcar REVISAR.
+
+==================================================
+5. REQUISIÇÃO DE SERVIÇO — OBJETO NÃO PODE VIR DE CAMPOS ADMINISTRATIVOS
+==================================================
+
+PROBLEMA ATUAL:
+- o objeto veio incorreto
+- o sistema colocou algo como:
+  NA OBRA INICIO SETOR DE CUSTOS
+- quando o correto era algo abaixo da descrição:
+  manutenção de radio de comunicação motorola
+
+CORREÇÃO OBRIGATÓRIA:
+No tipo Requisição de Serviço / Locações, o objeto deve vir da área de serviço e não dos campos administrativos.
+
+PRIORIDADE DO OBJETO:
+1. coluna “DESCRIÇÃO”
+2. bloco “Detalhamento do Serviço”
+3. nunca usar:
+   - DATA DE NECESSIDADE NA OBRA (INÍCIO)
+   - SETOR DE CUSTOS
+   - TAREFA
+   - endereço
+   - rodapé
+   - instruções de preenchimento
+   - carimbos
+   - assinaturas
+
+IMPLEMENTAÇÃO:
+- criar função extractObjectFromServiceRequest()
+- OCR orientado por região na coluna “DESCRIÇÃO”
+- depois OCR orientado por região no bloco “Detalhamento do Serviço”
+- se a descrição estiver curta e o detalhamento trouxer contexto melhor, usar o detalhamento para enriquecer
+- gerar objeto final limpo e em MAIÚSCULAS
+
+EXEMPLO DE COMPORTAMENTO ESPERADO:
+- se a descrição trouxer “Manutenção de radio de comunicação motorola”
+- e o detalhamento trouxer “RADIO MOTOROLA DP450 SERIAL 752NXF013Q...”
+então o objeto final deve ficar algo como:
+  MANUTENÇÃO DE RADIO DE COMUNICAÇÃO MOTOROLA
+ou no máximo uma variação limpa equivalente
+
+REGRA:
+Nunca usar campos administrativos como objeto só porque o OCR leu eles com mais contraste.
+
+==================================================
+MELHORIAS TÉCNICAS OBRIGATÓRIAS
+==================================================
+
+1. Criar validação semântica simples para o resultado final dos campos
+
+Para NOME:
+- rejeitar textos com palavras estruturais de cabeçalho
+- rejeitar textos com palavras técnicas do tipo documental
+- aceitar preferencialmente 2 a 6 palavras de nome civil
+
+Para OBJETO:
+- rejeitar strings com excesso de símbolos ou lixo de OCR
+- rejeitar campos compostos só por pedaços soltos sem semântica
+- rejeitar campos administrativos conhecidos
+
+Para IDENTIFICADORES:
+- continuar deduplicando
+- continuar normalizando CML2-XXX para PATXXX
+
+2. Criar “fallback inteligente”, não “fallback bruto”
+
+Se a primeira tentativa falhar:
+- tentar outra região correta
+- não usar o OCR global da página inteira como nome ou objeto sem filtro
+
+==================================================
+STATUS
+==================================================
+
+Se o tipo for identificado mas:
+- o nome vier contaminado com cabeçalho
+- o objeto vier com lixo de OCR
+- os patrimônios vierem incompletos
+então marcar:
+REVISAR
+
+Não preencher valor obviamente ruim só para parecer completo.
+
+==================================================
+QUALIDADE DE IMPLEMENTAÇÃO
+==================================================
+
+Quero que você:
+1. ajuste apenas a lógica automática
+2. preserve a aplicação atual
+3. aplique essas correções finas em cima da arquitetura existente
+4. mostre quais funções/arquivos foram alterados
+5. revise erros de build
+6. garanta que Notebook agregue todos os patrimônios do mesmo termo
+7. garanta que Rádio e Devolução usem somente a fonte correta do nome
+8. garanta que Requisição de Material e Serviço usem somente a região correta do objeto

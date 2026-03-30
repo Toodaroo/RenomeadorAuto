@@ -80,7 +80,37 @@ const REJEITAR_NOME = new Set([
   "INSCRICAO", "RAZAO SOCIAL", "FISCAL", "RG-SUP", "REQUISICAO",
   "DESCRICAO", "EQUIPAMENTO", "PATRIMONIO", "VIVO", "RG", "CPF",
   "CARGO", "ASSINATURA",
+  // Termos estruturais de cabeçalho que nunca são nomes
+  "TERMO", "RESPONSABILIDADE", "DEVOLUCAO", "TECNOLOGIA",
+  "RECEBIMENTO", "REVISAO", "COMODATO", "TRANSFERENCIA",
+  "NOTEBOOK", "DESKTOP", "MONITOR", "RADIO", "NELMAC",
 ]);
+
+/** Palavras adicionais que contaminam o nome em tipos específicos. */
+const REJEITAR_NOME_ESTRUTURAL = [
+  "TERMO", "RESPONSABILIDADE", "DEVOLUCAO", "USO", "TECNOLOGIA",
+  "RECEBIMENTO", "EQUIPAMENTO", "CODIGO", "REVISAO", "OBRA",
+];
+
+/** Verifica se uma string de nome contém palavras estruturais de cabeçalho. */
+function ehNomeContaminado(texto: string, extras: string[] = []): boolean {
+  const t = norm(texto);
+  const bloqueio = [...REJEITAR_NOME_ESTRUTURAL, ...extras];
+  return bloqueio.some((b) => t.includes(b));
+}
+
+/** Valida sanidade de uma string de objeto (rejeita lixo de OCR). */
+function isValidObject(s: string): boolean {
+  if (s.length < 4) return false;
+  const words = s.split(/\s+/).filter(Boolean);
+  // Mais de 40% de palavras de 1 caractere = lixo de OCR
+  const singles = words.filter((w) => w.length === 1).length;
+  if (words.length > 2 && singles / words.length > 0.35) return false;
+  // Menos de 55% de caracteres alfabéticos = string com muitos símbolos
+  const alpha = s.replace(/[^A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇ\s]/g, "").length;
+  if (alpha / s.length < 0.55) return false;
+  return true;
+}
 
 function ehNomeValido(linha: string): boolean {
   const n = norm(linha).trim();
@@ -106,10 +136,43 @@ export function extractPersonNameFromLabeledField(texto: string): string {
     if (LABEL_RE.test(ln)) {
       // Inline após label
       const semLabel = ln.replace(LABEL_RE, "").trim();
-      if (semLabel.length > 3 && ehNomeValido(semLabel)) return limparEspacos(semLabel);
+      if (semLabel.length > 3 && ehNomeValido(semLabel) && !ehNomeContaminado(semLabel))
+        return limparEspacos(semLabel);
       // Próxima linha
       const next = linhas[i + 1] ? norm(linhas[i + 1]!).trim() : "";
-      if (next.length > 3 && ehNomeValido(next)) return limparEspacos(next);
+      if (next.length > 3 && ehNomeValido(next) && !ehNomeContaminado(next))
+        return limparEspacos(next);
+    }
+  }
+  return "";
+}
+
+/**
+ * Extrai nome estrito: apenas do label, sem fallback de varredura.
+ * Usado em Rádio e Devolução para evitar capturar texto do cabeçalho.
+ */
+function extractPersonNameStrictLabel(texto: string, extraBloqueio: string[] = []): string {
+  const LABEL_RE =
+    /NOME\s+DO\s+USUARIO\s*[:\-–]?\s*|NOME\s+DO\s+COLABORADOR\s*[:\-–]?\s*|NOME\s+DO\s+FUNCIONARIO\s*[:\-–]?\s*|NOME\s+COMPLETO\s*[:\-–]?\s*|^NOME\s*[:\-–]\s*/;
+
+  const linhas = texto.split(/\n/);
+  for (let i = 0; i < linhas.length; i++) {
+    const ln = norm(linhas[i]!);
+    if (LABEL_RE.test(ln)) {
+      const semLabel = ln.replace(LABEL_RE, "").trim();
+      if (
+        semLabel.length > 3 &&
+        ehNomeValido(semLabel) &&
+        !ehNomeContaminado(semLabel, extraBloqueio)
+      )
+        return limparEspacos(semLabel);
+      const next = linhas[i + 1] ? norm(linhas[i + 1]!).trim() : "";
+      if (
+        next.length > 3 &&
+        ehNomeValido(next) &&
+        !ehNomeContaminado(next, extraBloqueio)
+      )
+        return limparEspacos(next);
     }
   }
   return "";
@@ -288,66 +351,133 @@ const REJEITAR_OBJETO = [
   "MATRICULA", "CARGO", "RODAPE", "INSTRUCAO", "PREENCHIMENTO",
 ];
 
+/** Campos administrativos que NUNCA são o objeto do serviço. */
+const REJEITAR_OBJETO_SERVICO = [
+  ...REJEITAR_OBJETO,
+  "DATA DE NECESSIDADE", "NECESSIDADE NA OBRA", "SETOR DE CUSTOS",
+  "TAREFA", "OBRA INICIO", "OBRA FIM", "INICIO SETOR", "CUSTO",
+  "ENDERE", "SOLICITACAO", "NUMERO DO PEDIDO", "N DO PEDIDO",
+];
+
+/** Extrai o objeto de Requisição de Materiais. Prioriza campo EQUIPAMENTO. */
+export function extractObjectFromMaterialRequest(texto: string): string {
+  // 1ª: campo "EQUIPAMENTO:" logo no cabeçalho estruturado
+  const vEq = valorAposLabel(
+    texto,
+    /(?:^|\n)\s*EQUIPAMENTO\s*[:\-–]/
+  );
+  if (vEq.length > 3 && isValidObject(vEq)) return limparEspacos(norm(vEq));
+
+  // 2ª: bloco "EQUIPAMENTO" (seção)
+  const blocoEq = extrairBloco(texto, /^EQUIPAMENTO\s*[:\-–]?$/);
+  if (blocoEq.trim().length > 3) {
+    const linha = blocoEq
+      .split(/\n/)
+      .find((l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => l.toUpperCase().includes(r)));
+    if (linha && isValidObject(linha)) return limparEspacos(norm(linha));
+  }
+
+  // 3ª: coluna "DESCRIÇÃO DOS MATERIAIS" ou "DESCRIÇÃO"
+  const blocoDesc = extrairBloco(
+    texto,
+    /DESCRI[CÇ][AÃ]O\s*(?:DOS?\s*MATERIAIS?|:)?/
+  );
+  if (blocoDesc.trim().length > 3) {
+    // Preferir linhas com palavras-chave semânticas
+    const keywords = ["BATERIA", "NOBREAK", "ESTABILIZADOR", "FERRAMENTA",
+      "CABO", "FONTE", "IMPRESSORA", "TECLADO", "MOUSE", "HD", "MEMORIA",
+      "DISCO", "PLACA", "SERVIDOR", "SWITCH", "ROTEADOR", "MODEM"];
+    const linhas = blocoDesc.split(/\n/);
+    const comKeyword = linhas.find((l) =>
+      keywords.some((k) => norm(l).includes(k)) &&
+      !REJEITAR_OBJETO.some((r) => norm(l).includes(r))
+    );
+    if (comKeyword && isValidObject(comKeyword)) return limparEspacos(norm(comKeyword));
+
+    const qualquer = linhas.find(
+      (l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => norm(l).includes(r))
+    );
+    if (qualquer && isValidObject(qualquer)) return limparEspacos(norm(qualquer));
+  }
+
+  // 4ª: campo genérico OBJETO/FINALIDADE
+  const vObj = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
+  if (vObj.length > 3 && isValidObject(vObj)) return limparEspacos(norm(vObj));
+
+  return "";
+}
+
+/** Extrai o objeto de Requisição de Serviço / Locações. Prioriza coluna DESCRIÇÃO. */
+export function extractObjectFromServiceRequest(texto: string): string {
+  // 1ª: coluna "DESCRIÇÃO" (do serviço)
+  const blocoDesc = extrairBloco(
+    texto,
+    /DESCRI[CÇ][AÃ]O\s*(?:DO\s*SERVICO|DOS?\s*SERVICOS?|:)?/
+  );
+  if (blocoDesc.trim().length > 3) {
+    const linhas = blocoDesc.split(/\n/);
+    for (const l of linhas) {
+      const ln = norm(l).trim();
+      if (
+        ln.length >= 5 &&
+        isValidObject(ln) &&
+        !REJEITAR_OBJETO_SERVICO.some((r) => ln.includes(r))
+      )
+        return limparEspacos(ln);
+    }
+  }
+
+  // 2ª: bloco "Detalhamento do Serviço"
+  const vDet = valorAposLabel(texto, /DETALHAMENTO\s+DO\s+SERVICO\s*[:\-–]?/);
+  if (vDet.length > 4 && isValidObject(vDet) &&
+      !REJEITAR_OBJETO_SERVICO.some((r) => norm(vDet).includes(r)))
+    return limparEspacos(norm(vDet));
+
+  const blocoDetalhe = extrairBloco(texto, /DETALHAMENTO\s+DO\s+SERVICO/);
+  if (blocoDetalhe.trim().length > 3) {
+    const l = blocoDetalhe.split(/\n/).find(
+      (x) => x.trim().length >= 5 &&
+        isValidObject(x) &&
+        !REJEITAR_OBJETO_SERVICO.some((r) => norm(x).includes(r))
+    );
+    if (l) return limparEspacos(norm(l));
+  }
+
+  // 3ª: campo genérico OBJETO
+  const vObj = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
+  if (vObj.length > 3 && isValidObject(vObj) &&
+      !REJEITAR_OBJETO_SERVICO.some((r) => norm(vObj).includes(r)))
+    return limparEspacos(norm(vObj));
+
+  return "";
+}
+
+/** Legado — mantido para compatibilidade. Internamente despacha para as funções específicas. */
 export function extractObjectFromStructuredField(
   texto: string,
   tipo: DocumentType
 ): string {
-  const linhas = texto.split(/\n/);
+  if (tipo === "requisicao-materiais") return extractObjectFromMaterialRequest(texto);
+  if (tipo === "requisicao-servico") return extractObjectFromServiceRequest(texto);
 
+  // Fallback genérico (outros tipos)
+  const linhas = texto.split(/\n/);
   const candidatos: string[] = [];
 
-  /* 1ª prioridade: campo "EQUIPAMENTO" ou "MATERIAL SOLICITADO" */
-  const blocoEq = extrairBloco(
-    texto,
-    /EQUIPAMENTO\s*[:\-–]?|MATERIAL\s*SOLICITADO\s*[:\-–]?/
-  );
+  const blocoEq = extrairBloco(texto, /EQUIPAMENTO\s*[:\-–]?|MATERIAL\s*SOLICITADO\s*[:\-–]?/);
   if (blocoEq.trim().length > 3) {
-    const primeira = blocoEq.split(/\n/).find(
-      (l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => l.toUpperCase().includes(r))
+    const l = blocoEq.split(/\n/).find(
+      (x) => x.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => x.toUpperCase().includes(r))
     );
-    if (primeira) candidatos.push(norm(primeira).trim());
+    if (l) candidatos.push(norm(l).trim());
   }
 
-  /* 2ª prioridade: campo "DESCRIÇÃO" */
-  if (candidatos.length === 0 || tipo === "requisicao-servico") {
-    const blocoDesc = extrairBloco(
-      texto,
-      /DESCRI[CÇ][AÃ]O\s*(?:DO\s*SERVICO|DO\s*OBJETO|:)?/
-    );
-    if (blocoDesc.trim().length > 3) {
-      const primeira = blocoDesc.split(/\n/).find(
-        (l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => l.toUpperCase().includes(r))
-      );
-      if (primeira) candidatos.push(norm(primeira).trim());
-    }
-  }
-
-  /* 3ª prioridade: "Detalhamento do Serviço" */
-  if (candidatos.length === 0 && tipo === "requisicao-servico") {
-    const v = valorAposLabel(texto, /DETALHAMENTO\s+DO\s+SERVICO\s*[:\-–]?/);
-    if (v.length > 4) candidatos.push(norm(v).trim());
-  }
-
-  /* 4ª prioridade: campo genérico OBJETO/FINALIDADE */
   if (candidatos.length === 0) {
-    const v = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
-    if (v.length > 4) candidatos.push(norm(v).trim());
-  }
-
-  /* 5ª prioridade (último recurso): área central da página */
-  if (candidatos.length === 0) {
-    const corpo = linhas.slice(
-      Math.floor(linhas.length * 0.15),
-      Math.ceil(linhas.length * 0.70)
-    );
+    const corpo = linhas.slice(Math.floor(linhas.length * 0.15), Math.ceil(linhas.length * 0.70));
     for (const l of corpo) {
       const ln = norm(l).trim();
-      if (
-        ln.length >= 8 &&
-        ln.length <= 120 &&
-        !REJEITAR_OBJETO.some((r) => ln.includes(r)) &&
-        !/^\d+$/.test(ln)
-      ) {
+      if (ln.length >= 8 && ln.length <= 120 &&
+          !REJEITAR_OBJETO.some((r) => ln.includes(r)) && !/^\d+$/.test(ln)) {
         candidatos.push(ln);
         break;
       }
@@ -442,21 +572,16 @@ export function extractFieldsByTypePaged(
   const textoCompleto = paginas.join("\n");
   const base = { tipo } as Partial<FormularioData>;
 
+  const BLOCO_DESC_RE = /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/;
+
   switch (tipo) {
-    /* ── Termos de equipamento: PATs/SÉRIE/NELMAC na pág 1,
-          nome do usuário na pág 2 ── */
+    /* ── Desktop / Monitor: PATs do bloco de descrição da pág 1 ── */
     case "desktop":
-    case "notebook":
     case "monitor": {
-      // PATs do bloco de descrição na página 1
-      const blocoDesc = extrairBloco(
-        p1,
-        /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/
-      );
+      const blocoDesc = extrairBloco(p1, BLOCO_DESC_RE);
       const fontePat = blocoDesc.length > 10 ? blocoDesc : p1;
       const pats = extractPATs(fontePat);
 
-      // Nome: primeira tentativa na pág 2, fallback pág 1
       const nome =
         extractPersonNameFromLabeledField(p2) ||
         extractPersonNameFromLabeledField(p1) ||
@@ -466,13 +591,20 @@ export function extractFieldsByTypePaged(
       return { ...base, nome, pats } as Partial<FormularioData>;
     }
 
-    case "radio": {
-      const blocoDesc = extrairBloco(
-        p1,
-        /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/
-      );
-      const fonteSerie = blocoDesc.length > 10 ? blocoDesc : p1;
-      const series = extractSeries(fonteSerie);
+    /* ── Notebook: agrega TODOS os PATs da página 1 inteira (notebook + acessórios) ── */
+    case "notebook": {
+      // Primeiro tenta o bloco específico; depois varre a página inteira para não perder
+      // patrimônios de equipamentos associados (ex.: monitor no mesmo termo)
+      const blocoDesc = extrairBloco(p1, BLOCO_DESC_RE);
+      const patsBlocoDesc = blocoDesc.length > 10 ? extractPATs(blocoDesc) : [];
+      const patsPag1Completa = extractPATs(p1);
+
+      // Une os dois conjuntos preservando a ordem e sem duplicatas
+      const vistos = new Set<string>();
+      const pats: string[] = [];
+      for (const v of [...patsBlocoDesc, ...patsPag1Completa]) {
+        if (!vistos.has(v)) { vistos.add(v); pats.push(v); }
+      }
 
       const nome =
         extractPersonNameFromLabeledField(p2) ||
@@ -480,14 +612,26 @@ export function extractFieldsByTypePaged(
         extractPersonName(p2) ||
         extractPersonName(p1);
 
+      return { ...base, nome, pats } as Partial<FormularioData>;
+    }
+
+    /* ── Rádio: série da pág 1, nome EXCLUSIVAMENTE do label "Nome do usuário:" ── */
+    case "radio": {
+      const blocoDesc = extrairBloco(p1, BLOCO_DESC_RE);
+      const fonteSerie = blocoDesc.length > 10 ? blocoDesc : p1;
+      const series = extractSeries(fonteSerie);
+
+      // Nome: apenas de label explícito — nunca do cabeçalho
+      const RADIO_BLOCKLIST = ["TERMO", "RESPONSABILIDADE", "EQUIPAMENTO", "RECEBIMENTO", "CODIGO", "REVISAO"];
+      const nome =
+        extractPersonNameStrictLabel(p2, RADIO_BLOCKLIST) ||
+        extractPersonNameStrictLabel(p1, RADIO_BLOCKLIST);
+
       return { ...base, nome, series } as Partial<FormularioData>;
     }
 
     case "nelmac": {
-      const blocoDesc = extrairBloco(
-        p1,
-        /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/
-      );
+      const blocoDesc = extrairBloco(p1, BLOCO_DESC_RE);
       const fonteNelmac = blocoDesc.length > 10 ? blocoDesc : p1;
       const nelmacs = extractNelmacs(fonteNelmac);
       const pats = extractPATs(fonteNelmac);
@@ -504,13 +648,9 @@ export function extractFieldsByTypePaged(
 
     /* ── Celular: nome pode estar em pág 1 (corpo) ou pág 2 (assinatura) ── */
     case "celular": {
-      // Pág 1: primeiro parágrafo com nome civil
-      const nomeP1 =
-        extractPersonNameFromLabeledField(p1) || extractPersonName(p1);
-      // Pág 2: nome na área de assinatura
-      const nomeP2 =
-        extractPersonNameFromLabeledField(p2) || extractPersonName(p2);
-      // Preferir o mais longo (mais completo)
+      const nomeP1 = extractPersonNameFromLabeledField(p1) || extractPersonName(p1);
+      const nomeP2 = extractPersonNameFromLabeledField(p2) || extractPersonName(p2);
+      // Preferir o mais completo (mais palavras)
       const nome =
         nomeP1.split(" ").length >= nomeP2.split(" ").length
           ? nomeP1 || nomeP2
@@ -519,27 +659,35 @@ export function extractFieldsByTypePaged(
       return { ...base, nome } as Partial<FormularioData>;
     }
 
-    /* ── Devolução: tudo geralmente em uma página ── */
+    /* ── Devolução: nome SOMENTE do campo "Nome", nunca do cabeçalho ── */
     case "devolucao": {
+      const DEV_BLOCKLIST = ["DEVOLUCAO", "EQUIPAMENTO", "TECNOLOGIA", "USO", "TERMO"];
+      // Tenta label explícito em ambas as páginas
+      const nomeBruto =
+        extractPersonNameStrictLabel(textoCompleto, DEV_BLOCKLIST) ||
+        valorAposLabel(textoCompleto, /(?:^|\n)\s*NOME\s*[:\-–]/);
+
+      // Valida sanidade do nome antes de aceitar
       const nome =
-        valorAposLabel(textoCompleto, /^NOME\s*[:\-–]/i) ||
-        extractPersonNameFromLabeledField(textoCompleto) ||
-        extractPersonName(p1);
+        nomeBruto && ehNomeValido(nomeBruto) && !ehNomeContaminado(nomeBruto, DEV_BLOCKLIST)
+          ? limparEspacos(norm(nomeBruto))
+          : "";
+
       const identificadores = extractIdentificadores(textoCompleto);
-      return { ...base, nome: norm(nome), identificadores } as Partial<FormularioData>;
+      return { ...base, nome, identificadores } as Partial<FormularioData>;
     }
 
     /* ── Requisições ── */
     case "requisicao-materiais":
       return {
         ...base,
-        objeto: extractObjectFromStructuredField(textoCompleto, tipo),
+        objeto: extractObjectFromMaterialRequest(textoCompleto),
       } as Partial<FormularioData>;
 
     case "requisicao-servico":
       return {
         ...base,
-        objeto: extractObjectFromStructuredField(textoCompleto, tipo),
+        objeto: extractObjectFromServiceRequest(textoCompleto),
       } as Partial<FormularioData>;
 
     /* ── Contas Claro ── */
