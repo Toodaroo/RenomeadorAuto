@@ -147,33 +147,73 @@ export function extractPersonNameFromLabeledField(texto: string): string {
   return "";
 }
 
+/* ── Label fuzzy helpers ── */
+
 /**
- * Extrai nome estrito: apenas do label, sem fallback de varredura.
- * Usado em Rádio e Devolução para evitar capturar texto do cabeçalho.
+ * Verifica (com tolerância a OCR) se uma linha contém um label de nome.
+ * Aceita variações como "Nome do usuario:", "Nome do us uario:", "Nome:"
+ */
+function isNomeLabel(ln: string): boolean {
+  if (/NOME\s+DO\s+US[A-Z]{3,9}\s*[:\-–]?/.test(ln)) return true;  // "NOME DO USUARIO(S)"
+  if (/NOME\s+DO\s+COLAB[A-Z]*\s*[:\-–]?/.test(ln)) return true;    // "NOME DO COLABORADOR"
+  if (/NOME\s+DO\s+FUNC[A-Z]*\s*[:\-–]?/.test(ln)) return true;     // "NOME DO FUNCIONARIO"
+  if (/NOME\s+COMPL[A-Z]*\s*[:\-–]?/.test(ln)) return true;         // "NOME COMPLETO"
+  if (/^\s*NOME\s*[:\-–]/.test(ln)) return true;                     // linha começa com "NOME:"
+  return false;
+}
+
+/**
+ * Remove o label de nome de uma linha, retornando só o valor.
+ * Tolerante a variações de OCR no texto do label.
+ */
+function removerLabelNome(ln: string): string {
+  return ln
+    .replace(/NOME\s+DO\s+[A-Z\s]+[:\-–]\s*/, "")
+    .replace(/NOME\s+COMPL[A-Z]*\s*[:\-–]\s*/, "")
+    .replace(/NOME\s*[:\-–]\s*/, "")
+    .trim();
+}
+
+/**
+ * Extrai nome estrito: apenas do label, sem fallback de varredura geral.
+ * Usa label matching flexível para tolerar OCR ruidoso.
+ * Usado em Rádio e Devolução.
  */
 function extractPersonNameStrictLabel(texto: string, extraBloqueio: string[] = []): string {
-  const LABEL_RE =
-    /NOME\s+DO\s+USUARIO\s*[:\-–]?\s*|NOME\s+DO\s+COLABORADOR\s*[:\-–]?\s*|NOME\s+DO\s+FUNCIONARIO\s*[:\-–]?\s*|NOME\s+COMPLETO\s*[:\-–]?\s*|^NOME\s*[:\-–]\s*/;
-
   const linhas = texto.split(/\n/);
   for (let i = 0; i < linhas.length; i++) {
     const ln = norm(linhas[i]!);
-    if (LABEL_RE.test(ln)) {
-      const semLabel = ln.replace(LABEL_RE, "").trim();
-      if (
-        semLabel.length > 3 &&
-        ehNomeValido(semLabel) &&
-        !ehNomeContaminado(semLabel, extraBloqueio)
-      )
-        return limparEspacos(semLabel);
-      const next = linhas[i + 1] ? norm(linhas[i + 1]!).trim() : "";
-      if (
-        next.length > 3 &&
-        ehNomeValido(next) &&
-        !ehNomeContaminado(next, extraBloqueio)
-      )
+    if (!isNomeLabel(ln)) continue;
+
+    // Valor inline (após label na mesma linha)
+    const semLabel = removerLabelNome(ln);
+    if (semLabel.length > 3 && ehNomeValido(semLabel) && !ehNomeContaminado(semLabel, extraBloqueio))
+      return limparEspacos(semLabel);
+
+    // Valor na linha seguinte
+    for (let j = i + 1; j <= Math.min(i + 3, linhas.length - 1); j++) {
+      const next = norm(linhas[j]!).trim();
+      if (next.length > 3 && ehNomeValido(next) && !ehNomeContaminado(next, extraBloqueio))
         return limparEspacos(next);
+      // Parar se outra linha de label aparecer
+      if (next.length > 2 && /^[A-Z]{3,}.*[:\-–]/.test(next)) break;
     }
+  }
+  return "";
+}
+
+/**
+ * Escaneia a região CENTRAL da página (evita cabeçalho e rodapé/assinatura).
+ * Usado como segundo fallback para Rádio e Devolução quando o label não bate.
+ */
+function extractNomeFromPageMiddle(texto: string, extraBloqueio: string[] = []): string {
+  const linhas = texto.split(/\n/);
+  const inicio = Math.floor(linhas.length * 0.20);
+  const fim = Math.ceil(linhas.length * 0.72);
+  for (let i = inicio; i < fim; i++) {
+    const n = norm(linhas[i]!).trim();
+    if (n.length >= 8 && n.length <= 55 && ehNomeValido(n) && !ehNomeContaminado(n, extraBloqueio))
+      return limparEspacos(n);
   }
   return "";
 }
@@ -340,6 +380,124 @@ export function extractClaroFields(texto: string): {
   }
 
   return { competencia, codigo };
+}
+
+/* ═══════════════════════════════════════════════
+   INFERÊNCIA SEMÂNTICA — ITENS DE MATERIAIS
+   ═══════════════════════════════════════════════ */
+
+/**
+ * Infere o objeto a partir das categorias dominantes dos itens da tabela.
+ * Ex: 3 linhas de "BATERIA" + 2 de "ESTABILIZADOR" → "BATERIAS E ESTABILIZADORES"
+ */
+export function extractObjectFromMaterialItems(texto: string): string {
+  const t = norm(texto);
+  const linhas = t.split(/\n/);
+
+  // Definição das categorias e seus gatilhos
+  const CATS: Array<{ singular: string; plural: string; keys: string[] }> = [
+    { singular: "BATERIA",       plural: "BATERIAS",       keys: ["BATERIA", "BATERIAS"] },
+    { singular: "ESTABILIZADOR", plural: "ESTABILIZADORES", keys: ["ESTABILIZADOR", "ESTABILIZADORES"] },
+    { singular: "NOBREAK",       plural: "NOBREAKS",        keys: ["NOBREAK", "NO-BREAK", "NO BREAK"] },
+    { singular: "CABO",          plural: "CABOS",           keys: ["CABO", "CABOS"] },
+    { singular: "FONTE",         plural: "FONTES",          keys: ["FONTE ALIMENTACAO", "FONTE DE ALIMENTACAO"] },
+    { singular: "IMPRESSORA",    plural: "IMPRESSORAS",     keys: ["IMPRESSORA"] },
+    { singular: "TECLADO",       plural: "TECLADOS",        keys: ["TECLADO"] },
+    { singular: "MOUSE",         plural: "MOUSES",          keys: ["MOUSE"] },
+    { singular: "MEMORIA",       plural: "MEMORIAS",        keys: ["MEMORIA", "HD", "SSD", "DISCO"] },
+    { singular: "SWITCH",        plural: "SWITCHES",        keys: ["SWITCH", "ROTEADOR", "MODEM"] },
+    { singular: "FERRAMENTA",    plural: "FERRAMENTAS",     keys: ["FERRAMENTA", "FERRAMENTAS"] },
+  ];
+
+  // Palavras a ignorar (linhas administrativas, cabeçalhos, rodapés)
+  const IGNORAR_LINHA = [
+    "ASSINATURA", "APROVADO", "DATA", "CNPJ", "REVISAO",
+    "MATRICULA", "CARGO", "TOTAL", "QUANTIDADE", "SOLICITANTE",
+  ];
+
+  const contagens = new Map<string, number>();
+
+  for (const linha of linhas) {
+    const l = linha.trim();
+    if (l.length < 4) continue;
+    if (IGNORAR_LINHA.some((ig) => l.includes(ig))) continue;
+
+    // "BATERIA PARA NOBREAK" → conta como BATERIA, não como NOBREAK
+    const jaBateria = l.includes("BATERIA");
+
+    for (const cat of CATS) {
+      if (cat.singular === "NOBREAK" && jaBateria) continue; // nobreak em contexto de bateria não vira categoria
+      if (cat.keys.some((k) => l.includes(k))) {
+        contagens.set(cat.singular, (contagens.get(cat.singular) ?? 0) + 1);
+        break; // conta uma categoria por linha
+      }
+    }
+  }
+
+  if (contagens.size === 0) return "";
+
+  // Ordena por frequência decrescente
+  const ordenadas = [...contagens.entries()].sort((a, b) => b[1] - a[1]);
+
+  const partes = ordenadas.map(([cat, qtd]) => {
+    const def = CATS.find((c) => c.singular === cat)!;
+    return qtd > 1 ? def.plural : def.singular;
+  });
+
+  return partes.join(" E ");
+}
+
+/* ═══════════════════════════════════════════════
+   LIMPEZA SEMÂNTICA — OBJETO DE SERVIÇO
+   ═══════════════════════════════════════════════ */
+
+/** Dicionário de correções de OCR para marcas e palavras comuns em serviços. */
+const CORRECOES_OCR: Array<[RegExp, string]> = [
+  [/\bMETORATA\b/g,   "MOTOROLA"],
+  [/\bMOTORATA\b/g,   "MOTOROLA"],
+  [/\bMATOROLA\b/g,   "MOTOROLA"],
+  [/\bMETROLA\b/g,    "MOTOROLA"],
+  [/\bMOT0ROLA\b/g,   "MOTOROLA"],  // zero no lugar de O
+  [/\bMOTOROIA\b/g,   "MOTOROLA"],  // I no lugar de L
+  [/\bMANUTANCOA\b/g, "MANUTENCAO"],
+  [/\bMANUTENCAO\b/g, "MANUTENCAO"],
+  [/\bCOMUNICACAO\b/g,"COMUNICACAO"],
+  [/\bCOMUN1CACAO\b/g,"COMUNICACAO"],
+];
+
+/**
+ * Limpa o objeto de Requisição de Serviço:
+ * - corrige typos de OCR por dicionário
+ * - remove datas e números isolados
+ * - remove palavras sem vogal (lixo de OCR)
+ * - remove tokens administrativos que contaminem o final
+ */
+export function cleanServiceObject(texto: string): string {
+  if (!texto) return "";
+  let s = norm(texto);
+
+  // Aplica correções do dicionário
+  for (const [re, fix] of CORRECOES_OCR) s = s.replace(re, fix);
+
+  // Remove datas (dd/mm/yyyy, dd-mm-yyyy, ddmmyyyy)
+  s = s.replace(/\b\d{2}[\/\-]\d{2}[\/\-]\d{2,4}\b/g, "");
+  s = s.replace(/\b\d{6,8}\b/g, ""); // sequências numéricas longas soltas
+
+  // Remove tokens administrativos que possam ter sido arrastados
+  const BLOQUEIO_TOKENS = [
+    "CANTOR", "SETOR", "CUSTO", "INICIO", "OBRA", "TAREFA",
+    "APROVADO", "VISTO", "ASSINATURA", "DATA",
+  ];
+  const tokens = s.split(/\s+/).filter((tok) => {
+    if (tok.length === 0) return false;
+    if (BLOQUEIO_TOKENS.includes(tok)) return false;
+    // Remove tokens sem nenhuma vogal (lixo de OCR como "BS", "NT", "ETS")
+    if (tok.length > 2 && !/[AEIOU]/.test(tok)) return false;
+    return true;
+  });
+
+  const resultado = limparEspacos(tokens.join(" "));
+  return isValidObject(resultado) ? resultado : "";
 }
 
 /* ═══════════════════════════════════════════════
@@ -615,17 +773,23 @@ export function extractFieldsByTypePaged(
       return { ...base, nome, pats } as Partial<FormularioData>;
     }
 
-    /* ── Rádio: série da pág 1, nome EXCLUSIVAMENTE do label "Nome do usuário:" ── */
+    /* ── Rádio: série da pág 1, nome do label "Nome do usuário:" (fuzzy) ── */
     case "radio": {
       const blocoDesc = extrairBloco(p1, BLOCO_DESC_RE);
       const fonteSerie = blocoDesc.length > 10 ? blocoDesc : p1;
       const series = extractSeries(fonteSerie);
 
-      // Nome: apenas de label explícito — nunca do cabeçalho
-      const RADIO_BLOCKLIST = ["TERMO", "RESPONSABILIDADE", "EQUIPAMENTO", "RECEBIMENTO", "CODIGO", "REVISAO"];
+      const RADIO_BLOCKLIST = [
+        "TERMO", "RESPONSABILIDADE", "EQUIPAMENTO", "RECEBIMENTO",
+        "CODIGO", "REVISAO", "EMPRESA", "AREA", "CPF", "OBSERVACOES", "ASSINATURA",
+      ];
+      // 1ª tentativa: label fuzzy em pág 2, depois pág 1
+      // 2ª tentativa: região central da pág 2 (entre linhas 20%-72%)
       const nome =
         extractPersonNameStrictLabel(p2, RADIO_BLOCKLIST) ||
-        extractPersonNameStrictLabel(p1, RADIO_BLOCKLIST);
+        extractPersonNameStrictLabel(p1, RADIO_BLOCKLIST) ||
+        extractNomeFromPageMiddle(p2, RADIO_BLOCKLIST) ||
+        extractNomeFromPageMiddle(p1, RADIO_BLOCKLIST);
 
       return { ...base, nome, series } as Partial<FormularioData>;
     }
@@ -661,13 +825,16 @@ export function extractFieldsByTypePaged(
 
     /* ── Devolução: nome SOMENTE do campo "Nome", nunca do cabeçalho ── */
     case "devolucao": {
-      const DEV_BLOCKLIST = ["DEVOLUCAO", "EQUIPAMENTO", "TECNOLOGIA", "USO", "TERMO"];
-      // Tenta label explícito em ambas as páginas
+      const DEV_BLOCKLIST = [
+        "DEVOLUCAO", "EQUIPAMENTO", "TECNOLOGIA", "USO", "TERMO",
+        "EMPRESA", "AREA", "CPF", "OBSERVACOES", "ASSINATURA",
+      ];
+      // 1ª: label fuzzy, 2ª: região central (pular cabeçalho "DEVOLUÇÃO EQUIPAMENTOS TI")
       const nomeBruto =
         extractPersonNameStrictLabel(textoCompleto, DEV_BLOCKLIST) ||
-        valorAposLabel(textoCompleto, /(?:^|\n)\s*NOME\s*[:\-–]/);
+        extractNomeFromPageMiddle(p1, DEV_BLOCKLIST) ||
+        extractNomeFromPageMiddle(p2, DEV_BLOCKLIST);
 
-      // Valida sanidade do nome antes de aceitar
       const nome =
         nomeBruto && ehNomeValido(nomeBruto) && !ehNomeContaminado(nomeBruto, DEV_BLOCKLIST)
           ? limparEspacos(norm(nomeBruto))
@@ -677,18 +844,22 @@ export function extractFieldsByTypePaged(
       return { ...base, nome, identificadores } as Partial<FormularioData>;
     }
 
-    /* ── Requisições ── */
-    case "requisicao-materiais":
-      return {
-        ...base,
-        objeto: extractObjectFromMaterialRequest(textoCompleto),
-      } as Partial<FormularioData>;
+    /* ── Requisição de Materiais: inferência semântica da tabela, depois campo Equipamento ── */
+    case "requisicao-materiais": {
+      // Prioridade 1: contar itens da tabela de descrição e resumir por categoria
+      const objetoTabela = extractObjectFromMaterialItems(textoCompleto);
+      // Prioridade 2: campo "Equipamento:" estruturado
+      const objetoCampo = extractObjectFromMaterialRequest(textoCompleto);
+      const objeto = objetoTabela || objetoCampo;
+      return { ...base, objeto } as Partial<FormularioData>;
+    }
 
-    case "requisicao-servico":
-      return {
-        ...base,
-        objeto: extractObjectFromServiceRequest(textoCompleto),
-      } as Partial<FormularioData>;
+    /* ── Requisição de Serviço: extração + limpeza semântica obrigatória ── */
+    case "requisicao-servico": {
+      const bruto = extractObjectFromServiceRequest(textoCompleto);
+      const objeto = cleanServiceObject(bruto);
+      return { ...base, objeto } as Partial<FormularioData>;
+    }
 
     /* ── Contas Claro ── */
     case "contas-claro": {

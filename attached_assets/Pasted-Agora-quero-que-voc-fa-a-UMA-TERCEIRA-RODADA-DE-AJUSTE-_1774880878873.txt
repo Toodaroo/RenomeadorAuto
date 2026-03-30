@@ -1,0 +1,271 @@
+Agora quero que você faça UMA TERCEIRA RODADA DE AJUSTE FINO apenas na lógica automática.
+
+IMPORTANTE:
+- Não recomece o projeto.
+- Não altere a interface.
+- Não altere tema.
+- Não altere autenticação.
+- Não quebre o modo manual.
+- Não mexa no preview do PDF.
+- Não mexa nos downloads.
+- Preserve todas as correções anteriores.
+- Foque somente nos 4 erros restantes abaixo.
+
+OBJETIVO:
+Corrigir os casos em que o campo já está quase certo, mas ainda falta preencher ou está vindo contaminado por OCR ruim.
+
+==================================================
+1. RÁDIO — NOME DO COLABORADOR AINDA NÃO PREENCHE
+==================================================
+
+PROBLEMA ATUAL:
+- o campo nome do colaborador ainda continua vazio
+- a série está correta
+- o sistema reconhece o tipo, mas não preenche o nome
+
+FONTE CORRETA:
+No tipo Rádio, o nome do colaborador está na página 2, exatamente na linha:
+“Nome do usuário: ROGERIO DA HORA DE PAULA”
+
+CORREÇÃO OBRIGATÓRIA:
+Implementar extração extremamente restrita por label no parser de Rádio.
+
+REGRAS:
+- procurar a página 2
+- localizar a linha “Nome do usuário:”
+- capturar apenas o texto à direita do label
+- não concatenar com texto acima
+- não concatenar com texto abaixo
+- não usar OCR global da página como fallback de nome
+- não usar observações
+- não usar assinatura
+- não usar cabeçalho
+
+SE O OCR GERAL DA PÁGINA 2 NÃO ESTIVER BOM:
+- fazer OCR apenas na região central onde está o campo “Nome do usuário:”
+- usar crop/região dedicada
+- tentar novamente
+
+VALIDAÇÃO:
+- aceitar somente nome civil com 2 a 6 palavras
+- rejeitar candidato se contiver:
+  - TERMO
+  - RESPONSABILIDADE
+  - EQUIPAMENTO
+  - RECEBIMENTO
+  - EMPRESA
+  - ÁREA
+  - CPF
+  - OBSERVAÇÕES
+  - ASSINATURA
+
+SE A EXTRAÇÃO POR LABEL FALHAR:
+- marcar REVISAR
+- mas nunca deixar o sistema preencher nome com texto contaminado
+
+==================================================
+2. DEVOLUÇÃO — NOME DO COLABORADOR AINDA NÃO PREENCHE
+==================================================
+
+PROBLEMA ATUAL:
+- os identificadores estão vindo
+- mas o nome do colaborador ainda fica vazio
+
+FONTE CORRETA:
+No Termo de Devolução, o nome correto está no campo do formulário:
+“Nome” -> “CLAUDOMIRO TIZZIO”
+
+CORREÇÃO OBRIGATÓRIA:
+No parser de Devolução, o nome deve vir SOMENTE do campo visual “Nome”.
+
+IMPLEMENTAÇÃO:
+- criar OCR por região no topo do formulário
+- localizar o label “Nome”
+- capturar somente o conteúdo da caixa/campo correspondente
+- não usar texto do cabeçalho
+- não usar “DEVOLUÇÃO EQUIPAMENTOS TI”
+- não usar assinatura
+- não usar observações como fonte de nome
+
+REGRAS:
+- se o texto candidato contiver:
+  - TERMO
+  - DEVOLUÇÃO
+  - EQUIPAMENTO
+  - TECNOLOGIA
+  - USO
+então rejeitar como nome inválido
+
+FALLBACK:
+- se a primeira tentativa da região falhar, aplicar um OCR mais forte apenas nessa área do campo Nome
+- aumentar contraste e binarização só nessa região
+- não recorrer ao OCR global da página para preencher nome
+
+==================================================
+3. REQUISIÇÃO DE MATERIAIS — OBJETO AINDA NÃO PREENCHE
+==================================================
+
+PROBLEMA ATUAL:
+- o objeto continua vazio
+- neste caso o correto NÃO é usar “NOBREAK E FERRAMENTA”
+- o objeto esperado era somente:
+  baterias e estabilizador
+
+INTERPRETAÇÃO CORRETA:
+Neste tipo documental, o objeto final deve ser gerado com base nos itens reais da tabela, e não apenas no campo “Equipamento”.
+
+FONTE CORRETA:
+Na tabela aparecem itens como:
+- Bateria 12v 7ah para nobreak
+- Bateria Estacionária Freedom DF700 12v 50ah Direito
+- Estabilizador 300va BIVOLT
+- Estabilizador 1000va BIVOLT
+
+CORREÇÃO OBRIGATÓRIA:
+Criar lógica semântica específica para Requisição de Materiais.
+
+REGRA NOVA:
+- se existirem itens claros na tabela, o objeto deve ser resumido pelas categorias dominantes dos itens
+- neste caso, deve virar algo como:
+  BATERIAS E ESTABILIZADOR
+ou
+  BATERIAS E ESTABILIZADORES
+
+O sistema NÃO deve priorizar o campo “Equipamento” neste caso específico se a tabela descrever com mais precisão o conteúdo real.
+
+IMPLEMENTAÇÃO:
+Criar função:
+extractObjectFromMaterialItems()
+
+Essa função deve:
+1. ler as linhas preenchidas da coluna “DESCRIÇÃO DOS MATERIAIS”
+2. classificar semanticamente os itens
+3. agrupar por categorias dominantes
+
+Exemplo de agrupamento:
+- se linha contém BATERIA -> categoria BATERIA
+- se linha contém ESTABILIZADOR -> categoria ESTABILIZADOR
+- se linha contém NOBREAK mas em contexto “bateria para nobreak”, isso continua contribuindo para categoria BATERIA, não para objeto final “NOBREAK”
+- ignorar voltagem, marca, modelo e detalhes secundários
+
+SAÍDA ESPERADA:
+- se houver duas ou mais ocorrências de bateria e uma ou mais de estabilizador:
+  objeto final = BATERIAS E ESTABILIZADOR
+  ou BATERIAS E ESTABILIZADORES
+- manter tudo em MAIÚSCULAS
+
+REGRAS DE BLOQUEIO:
+- não usar carimbos
+- não usar rodapé
+- não usar campo equipamento como verdade absoluta
+- não retornar string vazia se a tabela estiver claramente legível
+- se a tabela estiver legível, ela passa a ter prioridade maior que o campo “Equipamento”
+
+==================================================
+4. REQUISIÇÃO DE SERVIÇO — OBJETO QUASE CERTO, MAS COM OCR SUJO
+==================================================
+
+PROBLEMA ATUAL:
+- o sistema chegou perto
+- mas gerou:
+  MANUTENCAO DE RADIO DE COMUNICACAO METORATA 02032006 CANTOR
+- o correto é algo como:
+  MANUTENÇÃO DE RADIO DE COMUNICAÇÃO MOTOROLA
+
+FONTE CORRETA:
+A descrição correta do serviço é:
+“Manutenção de radio de comunicação motorola”
+O bloco de detalhamento complementa com modelo e serial, mas não deve contaminar o objeto com data ou ruído.
+
+CORREÇÃO OBRIGATÓRIA:
+Criar pós-processamento semântico para o objeto de Requisição de Serviço.
+
+IMPLEMENTAÇÃO:
+Criar função:
+cleanServiceObject()
+
+Essa função deve:
+1. receber o texto extraído da coluna DESCRIÇÃO e/ou DETALHAMENTO
+2. normalizar OCR ruim
+3. remover ruídos administrativos
+4. corrigir palavras muito prováveis por dicionário/fuzzy matching
+
+REGRAS:
+- corrigir “METORATA” para “MOTOROLA” quando a similaridade indicar erro de OCR
+- remover datas como:
+  02/03/2026
+  02032026
+  02032006
+- remover números soltos que não façam parte do objeto
+- remover palavras contaminadas por OCR que vierem de outra região
+- não anexar palavras estranhas vindas de assinatura, carimbo ou rodapé
+
+DICIONÁRIO DE CORREÇÃO MÍNIMO:
+- METORATA -> MOTOROLA
+- MOTORATA -> MOTOROLA
+- MATOROLA -> MOTOROLA
+- COMUNICACAO -> COMUNICACAO
+- RADIO -> RADIO
+- MANUTENCAO -> MANUTENCAO
+
+REGRA DE SAÍDA:
+- se a coluna “DESCRIÇÃO” já trouxer uma frase limpa suficiente, usar só ela
+- usar “Detalhamento do Serviço” apenas como complemento, nunca como fonte para sujar o objeto
+- se o detalhamento trouxer modelo/serial, isso não deve ir para o objeto final
+- objeto final deve ficar enxuto e legível
+
+SAÍDA ESPERADA:
+MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA
+
+==================================================
+MELHORIAS TÉCNICAS GERAIS
+==================================================
+
+1. Criar validação final específica por tipo
+
+Para Rádio:
+- nome obrigatório
+- se série existe mas nome não existe, tentar segunda rodada de OCR por região do nome
+
+Para Devolução:
+- nome obrigatório
+- se identificadores existem mas nome não existe, tentar segunda rodada de OCR por região do campo Nome
+
+Para Requisição de Materiais:
+- se a tabela está legível, o objeto deve ser inferido da tabela
+- não depender só do campo Equipamento
+
+Para Requisição de Serviço:
+- aplicar limpeza semântica obrigatória ao objeto final
+- remover datas, números soltos e palavras de OCR contaminado
+
+2. Nunca aceitar resultado “quase legível” sem sanear
+- se o texto tiver aparência de OCR quebrado, limpar antes de preencher
+- se não for possível limpar com segurança, marcar REVISAR
+
+==================================================
+STATUS
+==================================================
+
+Se o tipo foi identificado mas:
+- nome continuar vazio em Rádio ou Devolução
+- objeto continuar vazio em Requisição de Materiais
+- objeto continuar contaminado em Requisição de Serviço
+
+então marcar:
+REVISAR
+
+Mas faça uma nova tentativa por região antes de desistir.
+
+==================================================
+QUALIDADE DE IMPLEMENTAÇÃO
+==================================================
+
+Quero que você:
+1. ajuste somente a lógica automática
+2. preserve toda a aplicação atual
+3. implemente OCR por região mais restrito para nome em Rádio e Devolução
+4. implemente inferência semântica da tabela para Requisição de Materiais
+5. implemente limpeza semântica e correção de OCR no objeto da Requisição de Serviço
+6. mostre quais funções/arquivos foram alterados
+7. revise erros de build
