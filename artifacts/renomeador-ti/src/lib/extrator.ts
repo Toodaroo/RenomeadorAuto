@@ -164,14 +164,35 @@ function isNomeLabel(ln: string): boolean {
 
 /**
  * Remove o label de nome de uma linha, retornando só o valor.
- * Tolerante a variações de OCR no texto do label.
+ * Estratégia 1: tudo após o primeiro ":" ou "–" da linha.
+ * Estratégia 2 (sem colon no OCR): corta após as palavras de label.
  */
 function removerLabelNome(ln: string): string {
-  return ln
-    .replace(/NOME\s+DO\s+[A-Z\s]+[:\-–]\s*/, "")
-    .replace(/NOME\s+COMPL[A-Z]*\s*[:\-–]\s*/, "")
-    .replace(/NOME\s*[:\-–]\s*/, "")
-    .trim();
+  // Estratégia 1: corta no primeiro ":" ou "–"
+  const colonIdx = ln.search(/[:\-–]/);
+  if (colonIdx >= 0 && colonIdx < ln.length - 2) {
+    const after = ln.slice(colonIdx + 1).trim();
+    if (after.length > 2) return after;
+  }
+
+  // Estratégia 2: corta após palavras conhecidas de label
+  // (quando o OCR não gerou dois-pontos)
+  const LABEL_WORDS = new Set([
+    "NOME", "DO", "DA", "DE", "DOS",
+    "USUARIO", "USUARIOS", "COLABORADOR", "COLABORADORES",
+    "FUNCIONARIO", "FUNCIONARIOS", "COMPLETO",
+  ]);
+  const partes = ln.split(/\s+/);
+  let fimLabel = 0;
+  for (let i = 0; i < Math.min(partes.length, 6); i++) {
+    const w = (partes[i] ?? "").replace(/[:\-–]+$/, "").trim();
+    if (LABEL_WORDS.has(w)) { fimLabel = i + 1; } else { break; }
+  }
+  if (fimLabel > 0 && fimLabel < partes.length) {
+    return partes.slice(fimLabel).join(" ").trim();
+  }
+
+  return "";
 }
 
 /**
@@ -388,48 +409,61 @@ export function extractClaroFields(texto: string): {
 
 /**
  * Infere o objeto a partir das categorias dominantes dos itens da tabela.
- * Ex: 3 linhas de "BATERIA" + 2 de "ESTABILIZADOR" → "BATERIAS E ESTABILIZADORES"
+ * Ex: 3 linhas com "BATERIA" + 2 com "ESTABILIZADOR" → "BATERIAS E ESTABILIZADORES"
+ *
+ * Estratégia:
+ * 1. Tenta encontrar o bloco "DESCRICAO DOS MATERIAIS" e varre só ele.
+ * 2. Se não achar, varre o documento inteiro ignorando linhas administrativas.
  */
 export function extractObjectFromMaterialItems(texto: string): string {
   const t = norm(texto);
-  const linhas = t.split(/\n/);
 
-  // Definição das categorias e seus gatilhos
+  // Categorias semânticas — ordem define prioridade de listagem
   const CATS: Array<{ singular: string; plural: string; keys: string[] }> = [
-    { singular: "BATERIA",       plural: "BATERIAS",       keys: ["BATERIA", "BATERIAS"] },
-    { singular: "ESTABILIZADOR", plural: "ESTABILIZADORES", keys: ["ESTABILIZADOR", "ESTABILIZADORES"] },
-    { singular: "NOBREAK",       plural: "NOBREAKS",        keys: ["NOBREAK", "NO-BREAK", "NO BREAK"] },
-    { singular: "CABO",          plural: "CABOS",           keys: ["CABO", "CABOS"] },
-    { singular: "FONTE",         plural: "FONTES",          keys: ["FONTE ALIMENTACAO", "FONTE DE ALIMENTACAO"] },
+    { singular: "BATERIA",       plural: "BATERIAS",        keys: ["BATERIA"] },
+    { singular: "ESTABILIZADOR", plural: "ESTABILIZADORES", keys: ["ESTABILIZADOR"] },
+    { singular: "NOBREAK",       plural: "NOBREAKS",        keys: ["NOBREAK", "NO-BREAK"] },
+    { singular: "CABO",          plural: "CABOS",           keys: ["CABO"] },
+    { singular: "FONTE",         plural: "FONTES",          keys: ["FONTE DE ALIMENTACAO", "FONTE ALIMENTACAO"] },
     { singular: "IMPRESSORA",    plural: "IMPRESSORAS",     keys: ["IMPRESSORA"] },
     { singular: "TECLADO",       plural: "TECLADOS",        keys: ["TECLADO"] },
     { singular: "MOUSE",         plural: "MOUSES",          keys: ["MOUSE"] },
-    { singular: "MEMORIA",       plural: "MEMORIAS",        keys: ["MEMORIA", "HD", "SSD", "DISCO"] },
+    { singular: "MEMORIA",       plural: "MEMORIAS",        keys: ["MEMORIA", " HD ", " SSD "] },
     { singular: "SWITCH",        plural: "SWITCHES",        keys: ["SWITCH", "ROTEADOR", "MODEM"] },
-    { singular: "FERRAMENTA",    plural: "FERRAMENTAS",     keys: ["FERRAMENTA", "FERRAMENTAS"] },
+    { singular: "FERRAMENTA",    plural: "FERRAMENTAS",     keys: ["FERRAMENTA"] },
   ];
 
-  // Palavras a ignorar (linhas administrativas, cabeçalhos, rodapés)
-  const IGNORAR_LINHA = [
-    "ASSINATURA", "APROVADO", "DATA", "CNPJ", "REVISAO",
-    "MATRICULA", "CARGO", "TOTAL", "QUANTIDADE", "SOLICITANTE",
+  // Linhas que são CERTAMENTE administrativas (não são itens da tabela)
+  // "DATA" removido pois é muito amplo e pode bloquear itens válidos
+  const IGNORAR = [
+    "ASSINATURA", "APROVADO", "CNPJ", "REVISAO",
+    "MATRICULA", "CARGO", "TOTAL:", "SOLICITANTE:",
+    "DESCRICAO DOS MATERIAIS", "UNIDADE", "QUANTIDADE",
   ];
+
+  // Tenta trabalhar dentro do bloco de descrição da tabela
+  const blocoTabela = extrairBloco(t, /DESCRI[CÇ][AÃ]O\s*DOS?\s*MATERIAIS?/);
+  const fonte = blocoTabela.length > 10 ? blocoTabela : t;
+  const linhas = fonte.split(/\n/);
 
   const contagens = new Map<string, number>();
 
   for (const linha of linhas) {
     const l = linha.trim();
-    if (l.length < 4) continue;
-    if (IGNORAR_LINHA.some((ig) => l.includes(ig))) continue;
+    if (l.length < 5) continue;
+    // Pula linhas que são claramente admin/cabeçalho
+    if (IGNORAR.some((ig) => l.includes(ig))) continue;
+    // Pula linhas que parecem ser só números ou códigos
+    if (/^\d[\d\s,\.]*$/.test(l)) continue;
 
-    // "BATERIA PARA NOBREAK" → conta como BATERIA, não como NOBREAK
-    const jaBateria = l.includes("BATERIA");
+    // "BATERIA PARA NOBREAK" → BATERIA; não conta NOBREAK separado nessa linha
+    const temBateria = l.includes("BATERIA");
 
     for (const cat of CATS) {
-      if (cat.singular === "NOBREAK" && jaBateria) continue; // nobreak em contexto de bateria não vira categoria
+      if (cat.singular === "NOBREAK" && temBateria) continue;
       if (cat.keys.some((k) => l.includes(k))) {
         contagens.set(cat.singular, (contagens.get(cat.singular) ?? 0) + 1);
-        break; // conta uma categoria por linha
+        break;
       }
     }
   }
