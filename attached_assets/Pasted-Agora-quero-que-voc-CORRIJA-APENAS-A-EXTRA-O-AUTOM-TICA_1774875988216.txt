@@ -1,0 +1,328 @@
+Agora quero que você CORRIJA APENAS A EXTRAÇÃO AUTOMÁTICA com base nos erros reais observados nos meus documentos.
+
+IMPORTANTE:
+- Não recomece o projeto.
+- Não altere a interface.
+- Não altere o tema.
+- Não altere a autenticação.
+- Não quebre o modo manual.
+- Não mexa no preview do PDF.
+- Não mexa nos downloads.
+- Preserve tudo que já funciona.
+- Foque somente em corrigir a lógica automática.
+
+PROBLEMA REAL OBSERVADO:
+O sistema até reconhece alguns tipos documentais, mas está falhando porque não está lendo os campos corretos na página correta.
+
+QUERO QUE VOCÊ REESTRUTURE A EXTRAÇÃO AUTOMÁTICA PARA SER ORIENTADA POR PÁGINA E POR REGIÃO DO DOCUMENTO.
+
+==================================================
+REGRA GERAL NOVA
+==================================================
+
+Para documentos multipágina, NÃO usar apenas OCR bruto do PDF inteiro.
+Fazer OCR por página e, quando possível, por regiões específicas da página.
+
+Criar estratégia por:
+- página
+- bloco visual
+- tipo documental
+
+A lógica deve:
+1. classificar o tipo
+2. identificar em qual página estão os campos
+3. extrair os dados da região correta
+4. preencher o formulário
+5. marcar REVISAR se faltar algo
+
+==================================================
+CORREÇÕES POR TIPO
+==================================================
+
+1. DESKTOP
+Problema atual:
+- não preenche nome do colaborador
+- não encontra os PATs na primeira página
+- não encontra o nome na segunda página
+
+Correção obrigatória:
+- a página 1 deve ser usada para extrair os patrimônios do bloco “DESCRIÇÃO DO(S) EQUIPAMENTO(S)”
+- a página 2 deve ser usada para extrair o nome do colaborador na linha “Nome do usuário:”
+
+Regras:
+- extrair PAT também quando estiver escrito como:
+  - PAT 209
+  - PAT209
+  - PATRIMONIO 209
+  - CML2-209
+- se aparecer CML2-274, converter para PAT274
+- deduplicar e manter ordem de aparição
+- o nome deve vir da linha “Nome do usuário:”
+- ignorar “Empresa / Área”, CPF, assinaturas e nomes manuscritos
+
+2. NOTEBOOK
+Problema atual:
+- nome do colaborador vem errado por OCR ruim
+- não encontra os PATs na primeira página
+
+Correção obrigatória:
+- na página 1, extrair os patrimônios do bloco “DESCRIÇÃO DO(S) EQUIPAMENTO(S)”
+- na página 2, extrair o nome apenas da linha “Nome do usuário:”
+
+Regras:
+- não usar assinatura como fonte principal do nome
+- não usar texto corrido como nome
+- priorizar valor que vem após o label “Nome do usuário:”
+- extrair patrimônios também quando vierem como:
+  - PATRIMONIO CML2-903
+  - PATRIMONIO CML2-951
+  - CML2-903
+  - CML2-951
+- converter CML2-903 para PAT903, etc.
+- classificar como Notebook mesmo que exista monitor junto na descrição
+- manter os dois patrimônios no nome final, quando existirem
+
+3. MONITOR
+Problema atual:
+- não preenche nome do colaborador
+- não encontra os PATs na primeira página
+- não encontra o nome na segunda página
+
+Correção obrigatória:
+- página 1 = patrimônio/identificador no bloco “DESCRIÇÃO DO(S) EQUIPAMENTO(S)”
+- página 2 = nome do colaborador na linha “Nome do usuário:”
+
+Regras:
+- monitor deve ser classificado pelo item principal
+- extrair patrimônio quando vier como:
+  - PAT1266
+  - PAT 1266
+  - CML2-1266
+- converter CML2-1266 para PAT1266
+- extrair nome somente da linha “Nome do usuário:”
+- ignorar empresa, CPF, carimbo e assinatura
+
+4. CELULAR
+Problema atual:
+- não preenche nome do colaborador
+- não encontra o nome na primeira e segunda página
+
+Correção obrigatória:
+- para celular, implementar fallback de nome em duas páginas
+
+Prioridade do nome:
+1. página 1: primeira ocorrência de nome civil completo no corpo principal do documento
+2. página 2: linha de assinatura com nome digitado em destaque
+3. se ambos existirem, preferir o nome mais completo e mais limpo
+
+Regras:
+- classificar pelo cabeçalho:
+  “DECLARAÇÃO DE RESPONSABILIDADE POR USO DE TELEFONIA MÓVEL”
+- o nome pode aparecer no primeiro parágrafo do texto principal
+- também pode aparecer na área de assinatura da segunda página
+- ignorar:
+  - CONSÓRCIO
+  - VIVO
+  - RG
+  - CPF
+  - endereço
+  - cargo
+- o nome final padronizado continua:
+  TERMO DE RESPONSABILIDADE - {NOME}
+
+5. RÁDIO
+Problema atual:
+- série funciona
+- nome do colaborador na segunda página não está sendo encontrado
+
+Correção obrigatória:
+- página 1 = extrair série
+- página 2 = extrair nome da linha “Nome do usuário:”
+
+Regras:
+- série deve ser extraída do bloco de descrição da página 1
+- nome deve vir somente da linha “Nome do usuário:”
+- ignorar observações e nomes extras na segunda página
+- ignorar nomes manuscritos e nomes riscados
+- não confundir nomes em observações com o colaborador real
+
+6. NELMAC
+Problema atual:
+- NELMAC funciona
+- nome do colaborador na segunda página não está sendo encontrado
+
+Correção obrigatória:
+- página 1 = extrair NELMAC(s)
+- página 2 = extrair nome do colaborador na linha “Nome do usuário:”
+
+Regras:
+- o bloco “DESCRIÇÃO DO(S) EQUIPAMENTO(S)” na página 1 é a fonte principal dos números NELMAC
+- também permitir extração de PAT adicional, se existir
+- o nome deve vir somente da linha “Nome do usuário:”
+- ignorar empresa, CPF, assinatura e manuscrito
+
+7. TERMO DE DEVOLUÇÃO
+Problema atual:
+- não preenche identificadores
+- OCR do nome do colaborador está ruim
+- tudo está na mesma página
+
+Correção obrigatória:
+- neste tipo, fazer OCR focado em uma única página
+- extrair o nome do campo “Nome”
+- extrair os identificadores do bloco de observações e dos marcadores de equipamento
+
+Regras:
+- prioridade do nome:
+  1. campo “Nome”
+  2. nunca usar assinatura como fonte principal
+- para identificadores:
+  - extrair PAT quando aparecer como PAT ou como CML2-211 / CML2-266
+  - converter CML2-211 para PAT211
+  - converter CML2-266 para PAT266
+  - extrair NELMAC quando existir
+  - extrair SÉRIE quando existir
+  - extrair IMEI quando existir
+- concatenar apenas o que realmente for encontrado
+- não inventar identificadores
+
+8. REQUISIÇÃO DE MATERIAIS
+Problema atual:
+- o objeto está sendo identificado de maneira errada
+- está pegando texto da parte errada do PDF
+
+Correção obrigatória:
+- o objeto NÃO deve ser buscado em qualquer lugar da página
+- primeiro procurar no campo visual “EQUIPAMENTO”
+- se não achar, usar a descrição dominante dos materiais da tabela
+- ignorar carimbos, assinaturas, observações inferiores e dados administrativos
+
+Prioridade do objeto:
+1. campo “EQUIPAMENTO”
+2. campo principal da tabela de materiais
+3. observações apenas como último fallback
+
+Regra:
+- objeto final em MAIÚSCULAS
+- evitar pegar texto do rodapé, do carimbo, de aprovação e do endereço
+
+9. REQUISIÇÃO DE SERVIÇO / LOCAÇÕES
+Problema atual:
+- o objeto está sendo identificado de maneira errada
+- está pegando texto da parte errada do PDF
+
+Correção obrigatória:
+- o objeto deve ser extraído da área “DESCRIÇÃO”
+- como complemento, usar “Detalhamento do Serviço”
+- ignorar assinaturas, carimbos, instruções de preenchimento e rodapé
+
+Prioridade do objeto:
+1. coluna “DESCRIÇÃO”
+2. bloco “Detalhamento do Serviço”
+3. nunca usar rodapé/instrução como objeto
+
+Regra:
+- se houver descrição curta + detalhamento específico, montar objeto útil e limpo
+- manter em MAIÚSCULAS
+
+==================================================
+MELHORIA TÉCNICA OBRIGATÓRIA
+==================================================
+
+Criar OCR por região para reduzir erro.
+
+Exemplos de regiões por tipo:
+
+TERMOS DE EQUIPAMENTO (Desktop / Notebook / Monitor / Rádio / Nelmac):
+- página 1:
+  - região do cabeçalho para classificar tipo
+  - região do bloco “DESCRIÇÃO DO(S) EQUIPAMENTO(S)” para identificar PAT, NELMAC e SÉRIE
+- página 2:
+  - região central onde fica “Nome do usuário:”
+  - ignorar parte inferior com assinatura e carimbo
+
+CELULAR:
+- página 1:
+  - cabeçalho para classificar
+  - corpo inicial para buscar nome
+- página 2:
+  - região da assinatura com nome digitado
+  - ignorar assinatura manuscrita
+
+DEVOLUÇÃO:
+- região superior do formulário para campo “Nome”
+- região do bloco “Observações” para identificadores
+- ignorar assinaturas
+
+REQUISIÇÕES:
+- região superior dos campos estruturados
+- região da descrição principal
+- ignorar rodapé e carimbos
+
+==================================================
+REGEX E NORMALIZAÇÃO
+==================================================
+
+Criar ou corrigir estas funções:
+
+extractPersonNameFromLabeledField()
+- usada quando existir “Nome do usuário:” ou “Nome”
+- deve pegar só o valor após o label
+
+extractPATs()
+- aceitar:
+  - PAT209
+  - PAT 209
+  - PAT: 209
+  - PATRIMONIO 209
+  - CML2-209
+  - CML2 209
+- ao encontrar CML2-209 ou CML2 209, normalizar para PAT209
+
+extractNelmacs()
+- aceitar NELMAC 1302, NELMAC1302, NELMAC: 1302
+
+extractSeries()
+- aceitar SÉRIE 278TYXC943 e variações com OCR imperfeito
+
+extractObjectFromStructuredField()
+- usada em Requisições
+- deve priorizar campo visual correto
+- não usar texto solto do PDF inteiro
+
+normalizeOutput()
+- nome em MAIÚSCULAS
+- objeto em MAIÚSCULAS
+- remover duplicados
+- remover espaços extras
+- manter separador " - "
+- preservar extensão original
+
+==================================================
+REVISÃO HUMANA
+==================================================
+
+Se o tipo for reconhecido, mas faltar:
+- nome
+- objeto
+- ou identificador obrigatório
+
+então marcar:
+REVISAR
+
+Nunca inventar valores.
+Nunca preencher com texto aleatório do OCR.
+
+==================================================
+QUALIDADE DE IMPLEMENTAÇÃO
+==================================================
+
+Quero que você:
+1. altere somente a lógica automática
+2. preserve a aplicação atual
+3. implemente extração orientada por página e por região
+4. implemente fallback correto para nome e objeto
+5. corrija regex e normalização
+6. mostre claramente quais funções/arquivos foram alterados
+7. revise erros de build
+8. mantenha o modo manual intacto

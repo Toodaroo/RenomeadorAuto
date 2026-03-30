@@ -6,6 +6,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
+/* ─────────────────────────────────────────
+   RENDERIZAÇÃO
+   ───────────────────────────────────────── */
 export async function renderizarPaginaPdf(
   file: File,
   numeroPagina = 1,
@@ -15,14 +18,10 @@ export async function renderizarPaginaPdf(
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
   const page = await pdf.getPage(numeroPagina);
   const viewport = page.getViewport({ scale: escala });
-
   const canvas = document.createElement("canvas");
   canvas.width = viewport.width;
   canvas.height = viewport.height;
-
-  const ctx = canvas.getContext("2d")!;
-  await page.render({ canvasContext: ctx, viewport }).promise;
-
+  await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
   return canvas;
 }
 
@@ -32,26 +31,52 @@ export async function obterNumeroPaginas(file: File): Promise<number> {
   return pdf.numPages;
 }
 
-export async function extrairTextoPdf(file: File): Promise<string> {
+/* ─────────────────────────────────────────
+   EXTRAÇÃO NATIVA DE TEXTO (POR PÁGINA)
+   ───────────────────────────────────────── */
+
+/** Retorna um array com o texto nativo de cada página (sem OCR). */
+export async function extrairTextoPdfPorPagina(
+  file: File,
+  maxPaginas = 3
+): Promise<string[]> {
   try {
     const arrayBuffer = await file.arrayBuffer();
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
-    const paginas = Math.min(pdf.numPages, 3);
-    const textos: string[] = [];
-    for (let i = 1; i <= paginas; i++) {
+    const total = Math.min(pdf.numPages, maxPaginas);
+    const paginas: string[] = [];
+    for (let i = 1; i <= total; i++) {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      const texto = content.items
-        .map((item) => ("str" in item ? item.str : ""))
-        .join(" ");
-      textos.push(texto);
+      // Preservar quebras de linha usando transform.y
+      const items = content.items as Array<{ str: string; transform: number[] }>;
+      let lastY: number | null = null;
+      let texto = "";
+      for (const item of items) {
+        const y = item.transform[5];
+        if (lastY !== null && Math.abs(y - lastY) > 4) {
+          texto += "\n";
+        }
+        texto += item.str + " ";
+        lastY = y;
+      }
+      paginas.push(texto.trim());
     }
-    return textos.join("\n");
+    return paginas;
   } catch {
-    return "";
+    return [];
   }
 }
 
+/** Legado — retorna texto de todas as páginas concatenadas. */
+export async function extrairTextoPdf(file: File): Promise<string> {
+  const paginas = await extrairTextoPdfPorPagina(file, 3);
+  return paginas.join("\n");
+}
+
+/* ─────────────────────────────────────────
+   OCR (TESSERACT)
+   ───────────────────────────────────────── */
 export type OcrProgressoCallback = (etapa: string, pct: number) => void;
 
 export async function rodarOcr(
@@ -59,56 +84,42 @@ export async function rodarOcr(
   onProgresso?: OcrProgressoCallback
 ): Promise<string> {
   const { createWorker } = await import("tesseract.js");
-
   onProgresso?.("Iniciando OCR...", 10);
-
   const worker = await createWorker("por+eng", 1, {
     logger: (m: { status: string; progress: number }) => {
       if (m.status === "recognizing text") {
-        onProgresso?.(
-          "Reconhecendo texto...",
-          10 + Math.round(m.progress * 80)
-        );
+        onProgresso?.("Reconhecendo texto...", 10 + Math.round(m.progress * 80));
       }
     },
   });
-
   onProgresso?.("Processando imagem...", 15);
-
   const resultado = await worker.recognize(canvas);
   await worker.terminate();
-
   onProgresso?.("OCR concluído.", 100);
-
   return resultado.data.text;
 }
 
-export async function obterTextoCompleto(
+/** Retorna OCR de cada página como array de strings. */
+export async function obterOcrPorPagina(
   file: File,
-  paginas = 2,
+  maxPaginas = 2,
   onProgresso?: OcrProgressoCallback
-): Promise<string> {
-  const totalPaginas = await obterNumeroPaginas(file);
-  const paginasAnalisar = Math.min(paginas, totalPaginas);
+): Promise<string[]> {
+  const total = await obterNumeroPaginas(file);
+  const n = Math.min(maxPaginas, total);
   const textos: string[] = [];
 
-  for (let i = 1; i <= paginasAnalisar; i++) {
-    onProgresso?.(
-      `Renderizando página ${i}...`,
-      Math.round(((i - 1) / paginasAnalisar) * 30)
-    );
+  for (let i = 1; i <= n; i++) {
+    const base = Math.round(((i - 1) / n) * 50) + 10;
+    const faixa = Math.round((1 / n) * 80);
+
+    onProgresso?.(`Renderizando página ${i}/${n}...`, base);
 
     let canvas = await renderizarPaginaPdf(file, i, 2.0);
     canvas = escalarCanvas(canvas, 1.0);
-    canvas = preprocessarCanvas(canvas, {
-      grayscale: true,
-      contraste: 1.3,
-      brilho: 5,
-    });
+    canvas = preprocessarCanvas(canvas, { grayscale: true, contraste: 1.3, brilho: 5 });
 
     const texto = await rodarOcr(canvas, (etapa, pct) => {
-      const base = Math.round(((i - 1) / paginasAnalisar) * 30) + 30;
-      const faixa = Math.round((1 / paginasAnalisar) * 60);
       onProgresso?.(
         `Pág ${i}: ${etapa}`,
         Math.min(95, base + Math.round((pct / 100) * faixa))
@@ -118,24 +129,57 @@ export async function obterTextoCompleto(
     textos.push(texto);
   }
 
-  return textos.join("\n\n---PÁGINA---\n\n");
+  return textos;
+}
+
+/* ─────────────────────────────────────────
+   API PRINCIPAL — TEXTO POR PÁGINA
+   ───────────────────────────────────────── */
+
+/**
+ * Retorna um array onde cada elemento é o texto de uma página.
+ * Usa extração nativa quando possível; OCR para PDFs escaneados.
+ */
+export async function obterTextosPorPagina(
+  file: File,
+  onProgresso?: OcrProgressoCallback
+): Promise<string[]> {
+  onProgresso?.("Extraindo texto nativo...", 5);
+
+  const paginasNativas = await extrairTextoPdfPorPagina(file, 3);
+  const temTextoReal = paginasNativas.some(
+    (t) => t.replace(/\s+/g, "").length > 80
+  );
+
+  if (temTextoReal) {
+    onProgresso?.("Texto extraído com sucesso.", 100);
+    return paginasNativas;
+  }
+
+  onProgresso?.("PDF escaneado — iniciando OCR...", 10);
+  return await obterOcrPorPagina(
+    file,
+    Math.max(2, paginasNativas.length),
+    onProgresso
+  );
+}
+
+/* ─────────────────────────────────────────
+   LEGADO — mantido para compatibilidade
+   ───────────────────────────────────────── */
+export async function obterTextoCompleto(
+  file: File,
+  paginas = 2,
+  onProgresso?: OcrProgressoCallback
+): Promise<string> {
+  const arr = await obterOcrPorPagina(file, paginas, onProgresso);
+  return arr.join("\n\n---PÁGINA---\n\n");
 }
 
 export async function obterTextoParaClassificacao(
   file: File,
   onProgresso?: OcrProgressoCallback
 ): Promise<string> {
-  onProgresso?.("Extraindo texto nativo...", 5);
-
-  const textoNativo = await extrairTextoPdf(file);
-  const temTextoReal =
-    textoNativo.replace(/\s+/g, "").length > 80;
-
-  if (temTextoReal) {
-    onProgresso?.("Texto extraído com sucesso.", 100);
-    return textoNativo;
-  }
-
-  onProgresso?.("PDF escaneado — iniciando OCR...", 10);
-  return await obterTextoCompleto(file, 2, onProgresso);
+  const paginas = await obterTextosPorPagina(file, onProgresso);
+  return paginas.join("\n\n---PÁGINA---\n\n");
 }

@@ -1,6 +1,6 @@
-import { obterTextoParaClassificacao } from "./ocr";
+import { obterTextosPorPagina } from "./ocr";
 import { classificarDocumento } from "./classificador";
-import { extrairCampos, avaliarConfiancaFormulario } from "./extrator";
+import { extractFieldsByTypePaged, avaliarConfiancaFormulario } from "./extrator";
 import type { OcrResultado, OcrProgressoCallback } from "@/types/ocr";
 
 export async function autoPreencherArquivo(
@@ -8,13 +8,16 @@ export async function autoPreencherArquivo(
   onProgresso: OcrProgressoCallback
 ): Promise<OcrResultado> {
   try {
-    // 1. Extrair texto (nativo ou OCR)
+    /* ── 1. Extrair texto por página (nativo ou OCR) ── */
     onProgresso("Analisando documento...", 2);
-    const texto = await obterTextoParaClassificacao(file, (etapa, pct) => {
-      onProgresso(etapa, Math.round(pct * 0.7));
+
+    const paginas = await obterTextosPorPagina(file, (etapa, pct) => {
+      onProgresso(etapa, Math.round(2 + pct * 0.68));
     });
 
-    if (!texto || texto.replace(/\s+/g, "").length < 20) {
+    const textoCompleto = paginas.join("\n\n---PÁGINA---\n\n");
+
+    if (textoCompleto.replace(/\s+/g, "").length < 20) {
       return {
         status: "erro",
         textoExtraido: "",
@@ -25,15 +28,14 @@ export async function autoPreencherArquivo(
       };
     }
 
+    /* ── 2. Classificar (usa texto completo para ter mais contexto) ── */
     onProgresso("Classificando documento...", 72);
-
-    // 2. Classificar
-    const classificacao = classificarDocumento(texto);
+    const classificacao = classificarDocumento(textoCompleto);
 
     if (!classificacao.tipo) {
       return {
         status: "revisar",
-        textoExtraido: texto,
+        textoExtraido: textoCompleto,
         tipoDetectado: null,
         formularioSugerido: {},
         confianca: 0,
@@ -41,19 +43,17 @@ export async function autoPreencherArquivo(
       };
     }
 
+    /* ── 3. Extração orientada por página ── */
     onProgresso("Extraindo campos...", 82);
+    const formulario = extractFieldsByTypePaged(paginas, classificacao.tipo);
 
-    // 3. Extrair campos
-    const formulario = extrairCampos(texto, classificacao.tipo);
-
+    /* ── 4. Avaliar qualidade ── */
     onProgresso("Avaliando resultado...", 92);
-
-    // 4. Avaliar qualidade do preenchimento
     const { confianca: confFormulario, camposFaltando } =
       avaliarConfiancaFormulario(classificacao.tipo, formulario);
 
     const confiancaFinal = Math.round(
-      (classificacao.confianca * 0.4 + confFormulario * 0.6)
+      classificacao.confianca * 0.4 + confFormulario * 0.6
     );
 
     const status =
@@ -70,7 +70,7 @@ export async function autoPreencherArquivo(
 
     return {
       status,
-      textoExtraido: texto,
+      textoExtraido: textoCompleto,
       tipoDetectado: classificacao.tipo,
       formularioSugerido: formulario,
       confianca: confiancaFinal,

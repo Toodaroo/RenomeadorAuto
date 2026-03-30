@@ -7,7 +7,7 @@ import type {
 import { NELMAC_TERMO_OPTIONS } from "@/types/document";
 
 /* ═══════════════════════════════════════════════
-   UTILIDADES INTERNAS
+   UTILIDADES
    ═══════════════════════════════════════════════ */
 function norm(t: string): string {
   return t
@@ -16,114 +16,157 @@ function norm(t: string): string {
     .toUpperCase();
 }
 
-/** Retorna as linhas próximas (±janela) de uma linha que contenha o rótulo. */
-function linhasProximas(
-  linhas: string[],
-  rotulo: RegExp,
+function limparEspacos(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
+}
+
+/** Retorna as linhas da janela ao redor da primeira ocorrência do rótulo. */
+function linhasAposLabel(
+  texto: string,
+  labelRe: RegExp,
   janela = 3
 ): string[] {
-  const resultado: string[] = [];
+  const linhas = texto.split(/\n/);
   for (let i = 0; i < linhas.length; i++) {
-    if (rotulo.test(norm(linhas[i]!))) {
-      const inicio = Math.max(0, i - 1);
-      const fim = Math.min(linhas.length - 1, i + janela);
-      for (let j = inicio; j <= fim; j++) {
-        resultado.push(linhas[j]!);
-      }
+    if (labelRe.test(norm(linhas[i]!))) {
+      return linhas.slice(i, Math.min(linhas.length, i + janela + 1));
     }
   }
-  return resultado;
+  return [];
+}
+
+/** Extrai o texto que vem logo após um label na mesma linha ou na próxima. */
+function valorAposLabel(texto: string, labelRe: RegExp): string {
+  const linhas = texto.split(/\n/);
+  for (let i = 0; i < linhas.length; i++) {
+    const ln = norm(linhas[i]!);
+    if (labelRe.test(ln)) {
+      // valor na mesma linha após o label
+      const mInline = ln.replace(labelRe, "").trim();
+      if (mInline.length > 1) return mInline;
+      // valor na próxima linha
+      const next = linhas[i + 1] ? norm(linhas[i + 1]!).trim() : "";
+      if (next.length > 1) return next;
+    }
+  }
+  return "";
+}
+
+/** Extrai o bloco de texto entre um cabeçalho de seção e o próximo. */
+function extrairBloco(texto: string, inicioRe: RegExp): string {
+  const t = norm(texto);
+  const linhas = t.split(/\n/);
+  let dentro = false;
+  const bloco: string[] = [];
+  for (const linha of linhas) {
+    if (!dentro && inicioRe.test(linha)) { dentro = true; continue; }
+    if (dentro) {
+      // Para no próximo cabeçalho maiúsculo relevante ou linha em branco dupla
+      if (/^[A-Z]{4,}/.test(linha) && !inicioRe.test(linha) && linha.length < 60) break;
+      bloco.push(linha);
+    }
+  }
+  return bloco.join("\n");
 }
 
 /* ═══════════════════════════════════════════════
    NOME DO COLABORADOR
    ═══════════════════════════════════════════════ */
-
-const REJEITAR_NOME = [
-  "CONSORCIO", "CLARO", "CNPJ", "CPF/CNPJ", "TELECOM", "TELECOMUNICACOES",
-  "ENDERECO", "SAO PAULO", "VENCIMENTO", "CLIENTE", "EMPRESA", "LTDA",
-  "S.A", " SA ", "PREFEITURA", "MUNICIPIO", "GOVERNO", "DIRETORIA",
-  "GERENCIA", "COORDENACAO", "SETOR", "DEPARTAMENTO", "CNPJ",
+const REJEITAR_NOME = new Set([
+  "CONSORCIO", "CLARO", "CNPJ", "TELECOM", "TELECOMUNICACOES",
+  "ENDERECO", "SAO PAULO", "VENCIMENTO", "CLIENTE", "EMPRESA",
+  "LTDA", "ME", "EPP", "S A", "PREFEITURA", "MUNICIPIO", "GOVERNO",
+  "DIRETORIA", "GERENCIA", "COORDENACAO", "SETOR", "DEPARTAMENTO",
   "INSCRICAO", "RAZAO SOCIAL", "FISCAL", "RG-SUP", "REQUISICAO",
-  "TERMO DE", "DESCRICAO", "EQUIPAMENTO", "PATRIMONIO",
-];
+  "DESCRICAO", "EQUIPAMENTO", "PATRIMONIO", "VIVO", "RG", "CPF",
+  "CARGO", "ASSINATURA",
+]);
 
 function ehNomeValido(linha: string): boolean {
   const n = norm(linha).trim();
-  // deve ter entre 2 e 6 palavras
   const palavras = n.split(/\s+/).filter(Boolean);
   if (palavras.length < 2 || palavras.length > 6) return false;
-  // todas as palavras devem ser alfabéticas (com acentos)
   if (!palavras.every((p) => /^[A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇÀÈÌ]+$/.test(p))) return false;
-  // sem termos institucionais/rejeição
-  if (REJEITAR_NOME.some((r) => n.includes(r))) return false;
-  // pelo menos uma palavra com mais de 2 letras
+  if (palavras.some((p) => REJEITAR_NOME.has(p))) return false;
   if (!palavras.some((p) => p.length > 2)) return false;
   return true;
 }
 
-const LABELS_NOME =
-  /(?:COLABORADOR|FUNCIONARIO|RESPONSAVEL|RECEBEDOR|USUARIO|NOME\s*DO\s*COLABORADOR|NOME\s*DO\s*FUNCIONARIO|NOME\s*COMPLETO|^NOME)[:\s]/;
+/**
+ * Extrai nome SOMENTE do campo com label explícito.
+ * Estratégia mais estrita — usada para documentos com label "Nome do usuário:".
+ */
+export function extractPersonNameFromLabeledField(texto: string): string {
+  const LABEL_RE =
+    /NOME\s+DO\s+USUARIO\s*[:\-–]?\s*|NOME\s+DO\s+COLABORADOR\s*[:\-–]?\s*|NOME\s+DO\s+FUNCIONARIO\s*[:\-–]?\s*|NOME\s+COMPLETO\s*[:\-–]?\s*|^NOME\s*[:\-–]\s*/;
 
-export function extractPersonName(texto: string): string {
   const linhas = texto.split(/\n/);
-
-  /* 1ª tentativa: logo após os rótulos de nome */
-  const proximasLabel = linhasProximas(linhas, LABELS_NOME, 2);
-  for (const linha of proximasLabel) {
-    const semLabel = norm(linha)
-      .replace(
-        /(?:COLABORADOR|FUNCIONARIO|RESPONSAVEL|RECEBEDOR|USUARIO|NOME\s*DO\s*COLABORADOR|NOME\s*DO\s*FUNCIONARIO|NOME\s*COMPLETO|^NOME)[:\s]*/,
-        ""
-      )
-      .trim();
-    if (ehNomeValido(semLabel)) return semLabel;
-    if (ehNomeValido(norm(linha).trim())) return norm(linha).trim();
+  for (let i = 0; i < linhas.length; i++) {
+    const ln = norm(linhas[i]!);
+    if (LABEL_RE.test(ln)) {
+      // Inline após label
+      const semLabel = ln.replace(LABEL_RE, "").trim();
+      if (semLabel.length > 3 && ehNomeValido(semLabel)) return limparEspacos(semLabel);
+      // Próxima linha
+      const next = linhas[i + 1] ? norm(linhas[i + 1]!).trim() : "";
+      if (next.length > 3 && ehNomeValido(next)) return limparEspacos(next);
+    }
   }
+  return "";
+}
 
-  /* 2ª tentativa: padrão "EU, NOME, MATRÍCULA/CARGO..." */
-  const reEu = /EU,?\s+([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇÀÈÌ][A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇÀÈÌ\s]{8,55}),?\s+(?:MATRICULA|CARGO|RG|CPF|PORTADOR)/;
+/**
+ * Extrai nome com estratégia mais ampla (fallback).
+ * Busca próximo a rótulos e depois por varredura.
+ */
+export function extractPersonName(texto: string): string {
+  // 1ª: por label explícito (mais confiável)
+  const fromLabel = extractPersonNameFromLabeledField(texto);
+  if (fromLabel) return fromLabel;
+
+  // 2ª: "EU, NOME, MATRÍCULA..."
+  const reEu =
+    /EU,?\s+([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇÀÈÌ][A-ZÁÉÍÓÚÂÊÎÔÛÃÕÇÀÈÌ\s]{8,55}),?\s+(?:MATRICULA|CARGO|RG|CPF|PORTADOR)/;
   const mEu = reEu.exec(norm(texto));
-  if (mEu?.[1] && ehNomeValido(mEu[1])) return mEu[1].trim();
+  if (mEu?.[1] && ehNomeValido(mEu[1])) return limparEspacos(mEu[1]);
 
-  /* 3ª tentativa: varredura linha a linha, corpo do documento (evita rodapé) */
+  // 3ª: varredura no corpo (evita rodapé — primeiros 80%)
+  const linhas = texto.split(/\n/);
   const corpo = linhas.slice(0, Math.ceil(linhas.length * 0.80));
   for (const linha of corpo) {
     const n = norm(linha).trim();
-    if (n.length >= 8 && n.length <= 60 && ehNomeValido(n)) return n;
+    if (n.length >= 8 && n.length <= 60 && ehNomeValido(n)) return limparEspacos(n);
   }
 
   return "";
 }
 
 /* ═══════════════════════════════════════════════
-   PATS
+   PATs  (inclui CML2-XXX → PATXXX)
    ═══════════════════════════════════════════════ */
 export function extractPATs(texto: string): string[] {
   const t = norm(texto);
   const vistos = new Set<string>();
   const resultado: string[] = [];
 
-  // Aceita: PAT414, PAT 414, PAT: 414, PAT-414, PAT–414
-  const re = /P\s*A\s*T\s*[:\-–]?\s*(\d{2,6})/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(t)) !== null) {
-    const v = m[1]!.trim();
-    if (!vistos.has(v)) {
-      vistos.add(v);
-      resultado.push(v);
-    }
-  }
+  const adicionar = (v: string) => {
+    const n = v.trim().replace(/^0+/, "") || "0";
+    if (n && !vistos.has(n)) { vistos.add(n); resultado.push(n); }
+  };
 
-  // Variante: PATRIMONIO: 414
-  const reP = /PATRIMONI[OÔ]\s*[:\-–]?\s*N[oº]?\s*[:\-–]?\s*(\d{4,8})/gi;
-  while ((m = reP.exec(t)) !== null) {
-    const v = m[1]!.trim();
-    if (!vistos.has(v)) {
-      vistos.add(v);
-      resultado.push(v);
-    }
-  }
+  // PAT209 / PAT 209 / PAT: 209 / PAT-209
+  const re1 = /P\s*A\s*T\s*[:\-–]?\s*(\d{2,6})/g;
+  let m: RegExpExecArray | null;
+  while ((m = re1.exec(t)) !== null) adicionar(m[1]!);
+
+  // CML2-209 / CML2 209 / CML 2-209  → PAT209
+  const re2 = /CML\s*2?\s*[:\-–\s]\s*(\d{2,6})/g;
+  while ((m = re2.exec(t)) !== null) adicionar(m[1]!);
+
+  // PATRIMONIO 209 / PATRIMONIO CML2-209
+  const re3 =
+    /PATRIMONI[OÔ]\s*(?:N[OOº°]?)?\s*[:\-–]?\s*(?:CML\s*2\s*[:\-–\s]?)?\s*(\d{2,6})/g;
+  while ((m = re3.exec(t)) !== null) adicionar(m[1]!);
 
   return resultado;
 }
@@ -136,16 +179,13 @@ export function extractSeries(texto: string): string[] {
   const vistos = new Set<string>();
   const resultado: string[] = [];
 
-  const re = /(?:S[EÉ]RIE|NUMERO\s+DE\s+S[EÉ]RIE|N[UÚ]M\.\s*S[EÉ]RIE|S\/N)\s*[:\-–]?\s*([A-Z0-9][A-Z0-9\-]{4,})/gi;
+  const re =
+    /(?:S[EÉ]RIE|NUMERO\s+DE\s+S[EÉ]RIE|N[UÚ]M\.?\s*S[EÉ]RIE|S\/N)\s*[:\-–]?\s*([A-Z0-9][A-Z0-9\-]{3,})/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(t)) !== null) {
     const v = m[1]!.trim();
-    if (!vistos.has(v)) {
-      vistos.add(v);
-      resultado.push(v);
-    }
+    if (!vistos.has(v)) { vistos.add(v); resultado.push(v); }
   }
-
   return resultado;
 }
 
@@ -157,16 +197,12 @@ export function extractNelmacs(texto: string): string[] {
   const vistos = new Set<string>();
   const resultado: string[] = [];
 
-  const re = /NELMAC\s*[:\-–#]?\s*(\d{2,8})/gi;
+  const re = /NELMAC\s*[:\-–#]?\s*(\d{2,8})/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(t)) !== null) {
     const v = m[1]!.trim();
-    if (!vistos.has(v)) {
-      vistos.add(v);
-      resultado.push(v);
-    }
+    if (!vistos.has(v)) { vistos.add(v); resultado.push(v); }
   }
-
   return resultado;
 }
 
@@ -178,16 +214,12 @@ export function extractIMEIs(texto: string): string[] {
   const vistos = new Set<string>();
   const resultado: string[] = [];
 
-  const re = /IMEI\s*[:\-–]?\s*(\d{10,20})/gi;
+  const re = /IMEI\s*[:\-–]?\s*(\d{10,20})/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(t)) !== null) {
     const v = m[1]!.trim();
-    if (!vistos.has(v)) {
-      vistos.add(v);
-      resultado.push(v);
-    }
+    if (!vistos.has(v)) { vistos.add(v); resultado.push(v); }
   }
-
   return resultado;
 }
 
@@ -208,15 +240,13 @@ export function extractClaroFields(texto: string): {
   const t = norm(texto);
   const linhas = t.split(/\n/);
 
-  /* ── COMPETÊNCIA ── */
+  /* ── competência ── */
   let competencia = "";
-
-  // "Mês Referência: Fevereiro/2026" ou "Mês: fevereiro de 2026"
   const reMes =
-    /(?:MES\s*(?:REFERENCIA|DE\s*REFERENCIA|:)\s*)?(\b(?:JANEIRO|FEVEREIRO|MARCO|MARÇO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b)\s*[/\-DE\s]+\s*(20\d{2})/i;
+    /\b(JANEIRO|FEVEREIRO|MARCO|MARÇO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b\s*[/\-DE\s]+\s*(20\d{2})/i;
 
-  // procurar nas linhas próximas ao rótulo primeiro
-  const lsMes = linhasProximas(linhas, /MES\s*(?:REFERENCIA|DE\s*REFERENCIA|:)/, 2);
+  // Priorizar linhas próximas ao label
+  const lsMes = linhasAposLabel(texto, /MES\s*(?:REFERENCIA|DE\s*REFERENCIA|:)/, 2);
   for (const l of lsMes) {
     const m = reMes.exec(norm(l));
     if (m) {
@@ -224,8 +254,6 @@ export function extractClaroFields(texto: string): {
       if (num) { competencia = `${num}${m[2]!}`; break; }
     }
   }
-
-  // fallback: varrer o texto inteiro
   if (!competencia) {
     const m = reMes.exec(t);
     if (m) {
@@ -233,104 +261,100 @@ export function extractClaroFields(texto: string): {
       if (num) competencia = `${num}${m[2]!}`;
     }
   }
-
-  // fallback numérico: "02/2026"
   if (!competencia) {
-    const m = /\b(0[1-9]|1[0-2])\s*[/\-]\s*(20\d{2})\b/.exec(t);
-    if (m) competencia = `${m[1]!}${m[2]!}`;
+    const m2 = /\b(0[1-9]|1[0-2])\s*[/\-]\s*(20\d{2})\b/.exec(t);
+    if (m2) competencia = `${m2[1]!}${m2[2]!}`;
   }
 
-  /* ── CÓDIGO ── */
+  /* ── código ── */
   let codigo = "";
-
   // "003/406077330" → "406077330"
   const m1 = /\b003\s*[/\-]\s*(\d{6,12})\b/.exec(t);
   if (m1) { codigo = m1[1]!.trim(); }
-
   if (!codigo) {
-    // "Código NET: 406077330" ou "Código: 406077330"
-    const m2 = /C[OÓ]DIGO\s*(?:NET)?\s*[:\-–]?\s*(003\s*[/\-]\s*)?(\d{6,12})/.exec(t);
-    if (m2) {
-      // remover prefixo 003/ se existir
-      codigo = m2[2]!.trim();
-    }
+    const m2 = /C[OÓ]DIGO\s*(?:NET)?\s*[:\-–]?\s*(?:003\s*[/\-]\s*)?(\d{6,12})/.exec(t);
+    if (m2) codigo = m2[1]!.trim();
   }
 
   return { competencia, codigo };
 }
 
 /* ═══════════════════════════════════════════════
-   OBJETO — REQUISIÇÕES
+   OBJETO — REQUISIÇÕES (orientado por campo estruturado)
    ═══════════════════════════════════════════════ */
-
-// Rótulos que precedem o objeto
-const LABELS_OBJETO =
-  /(?:OBJETO|DESCRICAO\s*DO\s*(?:SERVICO|MATERIAL|PEDIDO)|DESCRICAO\s*DO\s*OBJETO|MATERIAL\s*SOLICITADO|SERVICO\s*SOLICITADO|ITEM\s*SOLICITADO)\s*[:\-–]?\s*/;
-
-// Termos a rejeitar (administrativos, assinaturas, datas, aprovações)
 const REJEITAR_OBJETO = [
   "ASSINATURA", "DATA:", "APROVADO", "VISTO", "RESPONSAVEL",
   "EMPRESA", "CNPJ", "SOLICITANTE", "SUPERVISOR", "GERENTE",
-  "MATRICULA", "CARGO",
+  "MATRICULA", "CARGO", "RODAPE", "INSTRUCAO", "PREENCHIMENTO",
 ];
 
-export function extractObject(texto: string, tipo: DocumentType): string {
+export function extractObjectFromStructuredField(
+  texto: string,
+  tipo: DocumentType
+): string {
   const linhas = texto.split(/\n/);
 
-  /* 1ª tentativa: próximo ao rótulo de objeto */
-  const proximas = linhasProximas(linhas, LABELS_OBJETO, 3);
-  for (const linha of proximas) {
-    const limpa = norm(linha)
-      .replace(LABELS_OBJETO, "")
-      .trim();
-    if (
-      limpa.length >= 5 &&
-      limpa.length <= 120 &&
-      !REJEITAR_OBJETO.some((r) => limpa.includes(r))
-    ) {
-      return limpa;
-    }
-  }
+  const candidatos: string[] = [];
 
-  /* 2ª tentativa (requisição de serviço): linhas logo abaixo do título */
-  if (tipo === "requisicao-servico") {
-    const tituloIdx = linhas.findIndex((l) =>
-      norm(l).includes("REQUISICAO DE SERVICO")
+  /* 1ª prioridade: campo "EQUIPAMENTO" ou "MATERIAL SOLICITADO" */
+  const blocoEq = extrairBloco(
+    texto,
+    /EQUIPAMENTO\s*[:\-–]?|MATERIAL\s*SOLICITADO\s*[:\-–]?/
+  );
+  if (blocoEq.trim().length > 3) {
+    const primeira = blocoEq.split(/\n/).find(
+      (l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => l.toUpperCase().includes(r))
     );
-    if (tituloIdx >= 0) {
-      for (let i = tituloIdx + 1; i <= tituloIdx + 5 && i < linhas.length; i++) {
-        const l = norm(linhas[i]!).trim();
-        if (
-          l.length >= 5 &&
-          l.length <= 120 &&
-          !REJEITAR_OBJETO.some((r) => l.includes(r))
-        ) {
-          return l;
-        }
-      }
+    if (primeira) candidatos.push(norm(primeira).trim());
+  }
+
+  /* 2ª prioridade: campo "DESCRIÇÃO" */
+  if (candidatos.length === 0 || tipo === "requisicao-servico") {
+    const blocoDesc = extrairBloco(
+      texto,
+      /DESCRI[CÇ][AÃ]O\s*(?:DO\s*SERVICO|DO\s*OBJETO|:)?/
+    );
+    if (blocoDesc.trim().length > 3) {
+      const primeira = blocoDesc.split(/\n/).find(
+        (l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => l.toUpperCase().includes(r))
+      );
+      if (primeira) candidatos.push(norm(primeira).trim());
     }
   }
 
-  /* 3ª tentativa (requisição de materiais): área central do documento */
-  if (tipo === "requisicao-materiais") {
+  /* 3ª prioridade: "Detalhamento do Serviço" */
+  if (candidatos.length === 0 && tipo === "requisicao-servico") {
+    const v = valorAposLabel(texto, /DETALHAMENTO\s+DO\s+SERVICO\s*[:\-–]?/);
+    if (v.length > 4) candidatos.push(norm(v).trim());
+  }
+
+  /* 4ª prioridade: campo genérico OBJETO/FINALIDADE */
+  if (candidatos.length === 0) {
+    const v = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
+    if (v.length > 4) candidatos.push(norm(v).trim());
+  }
+
+  /* 5ª prioridade (último recurso): área central da página */
+  if (candidatos.length === 0) {
     const corpo = linhas.slice(
-      Math.floor(linhas.length * 0.2),
-      Math.ceil(linhas.length * 0.75)
+      Math.floor(linhas.length * 0.15),
+      Math.ceil(linhas.length * 0.70)
     );
-    for (const linha of corpo) {
-      const l = norm(linha).trim();
+    for (const l of corpo) {
+      const ln = norm(l).trim();
       if (
-        l.length >= 8 &&
-        l.length <= 120 &&
-        !REJEITAR_OBJETO.some((r) => l.includes(r)) &&
-        !/^\d+$/.test(l)
+        ln.length >= 8 &&
+        ln.length <= 120 &&
+        !REJEITAR_OBJETO.some((r) => ln.includes(r)) &&
+        !/^\d+$/.test(ln)
       ) {
-        return l;
+        candidatos.push(ln);
+        break;
       }
     }
   }
 
-  return "";
+  return candidatos[0] ? limparEspacos(candidatos[0]) : "";
 }
 
 /* ═══════════════════════════════════════════════
@@ -339,27 +363,38 @@ export function extractObject(texto: string, tipo: DocumentType): string {
 export function extractIdentificadores(texto: string): Identificador[] {
   const t = norm(texto);
   const resultado: Identificador[] = [];
+  const vistos = new Set<string>();
   let idx = 0;
 
-  const reMap: Array<[IdentificadorTipo, RegExp]> = [
-    ["PAT",    /P\s*A\s*T\s*[:\-–]?\s*(\d{2,6})/gi],
-    ["NELMAC", /NELMAC\s*[:\-–#]?\s*(\d{2,8})/gi],
-    ["SÉRIE",  /(?:S[EÉ]RIE|NUMERO\s+DE\s+S[EÉ]RIE|S\/N)\s*[:\-–]?\s*([A-Z0-9][A-Z0-9\-]{4,})/gi],
-    ["IMEI",   /IMEI\s*[:\-–]?\s*(\d{10,20})/gi],
-  ];
-
-  const vistos = new Set<string>();
-  for (const [tipo, re] of reMap) {
-    let m: RegExpExecArray | null;
-    re.lastIndex = 0;
-    while ((m = re.exec(t)) !== null) {
-      const chave = `${tipo}:${m[1]!.trim()}`;
-      if (!vistos.has(chave)) {
-        vistos.add(chave);
-        resultado.push({ id: String(++idx), tipo, valor: m[1]!.trim() });
-      }
+  const adicionar = (tipo: IdentificadorTipo, valor: string) => {
+    const v = valor.trim();
+    const chave = `${tipo}:${v}`;
+    if (!vistos.has(chave) && v.length > 0) {
+      vistos.add(chave);
+      resultado.push({ id: String(++idx), tipo, valor: v });
     }
-  }
+  };
+
+  // PAT e CML2 → PAT
+  const rePat = /P\s*A\s*T\s*[:\-–]?\s*(\d{2,6})/g;
+  let m: RegExpExecArray | null;
+  while ((m = rePat.exec(t)) !== null) adicionar("PAT", m[1]!);
+
+  const reCml = /CML\s*2?\s*[:\-–\s]\s*(\d{2,6})/g;
+  while ((m = reCml.exec(t)) !== null) adicionar("PAT", m[1]!);
+
+  // NELMAC
+  const reNelmac = /NELMAC\s*[:\-–#]?\s*(\d{2,8})/g;
+  while ((m = reNelmac.exec(t)) !== null) adicionar("NELMAC", m[1]!);
+
+  // SÉRIE
+  const reSerie =
+    /(?:S[EÉ]RIE|NUMERO\s+DE\s+S[EÉ]RIE|S\/N)\s*[:\-–]?\s*([A-Z0-9][A-Z0-9\-]{3,})/g;
+  while ((m = reSerie.exec(t)) !== null) adicionar("SÉRIE", m[1]!);
+
+  // IMEI
+  const reImei = /IMEI\s*[:\-–]?\s*(\d{10,20})/g;
+  while ((m = reImei.exec(t)) !== null) adicionar("IMEI", m[1]!);
 
   return resultado;
 }
@@ -373,6 +408,149 @@ export function extractTermoNelmac(texto: string): string {
     if (t.includes(norm(termo))) return termo;
   }
   return NELMAC_TERMO_OPTIONS[0]!;
+}
+
+/* ═══════════════════════════════════════════════
+   NORMALIZAÇÃO DE SAÍDA
+   ═══════════════════════════════════════════════ */
+export function normalizeOutput<T extends Record<string, unknown>>(obj: T): T {
+  const result = { ...obj } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(result)) {
+    if (typeof v === "string") {
+      result[k] = limparEspacos(v.toUpperCase());
+    }
+  }
+  return result as T;
+}
+
+/* ═══════════════════════════════════════════════
+   EXTRATOR ORIENTADO POR PÁGINA (API PRINCIPAL)
+   ═══════════════════════════════════════════════ */
+
+/**
+ * Recebe o texto dividido por página e extrai os campos certos
+ * da página certa para cada tipo documental.
+ *
+ * paginas[0] = página 1, paginas[1] = página 2, etc.
+ */
+export function extractFieldsByTypePaged(
+  paginas: string[],
+  tipo: DocumentType
+): Partial<FormularioData> {
+  const p1 = paginas[0] ?? "";
+  const p2 = paginas[1] ?? "";
+  const textoCompleto = paginas.join("\n");
+  const base = { tipo } as Partial<FormularioData>;
+
+  switch (tipo) {
+    /* ── Termos de equipamento: PATs/SÉRIE/NELMAC na pág 1,
+          nome do usuário na pág 2 ── */
+    case "desktop":
+    case "notebook":
+    case "monitor": {
+      // PATs do bloco de descrição na página 1
+      const blocoDesc = extrairBloco(
+        p1,
+        /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/
+      );
+      const fontePat = blocoDesc.length > 10 ? blocoDesc : p1;
+      const pats = extractPATs(fontePat);
+
+      // Nome: primeira tentativa na pág 2, fallback pág 1
+      const nome =
+        extractPersonNameFromLabeledField(p2) ||
+        extractPersonNameFromLabeledField(p1) ||
+        extractPersonName(p2) ||
+        extractPersonName(p1);
+
+      return { ...base, nome, pats } as Partial<FormularioData>;
+    }
+
+    case "radio": {
+      const blocoDesc = extrairBloco(
+        p1,
+        /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/
+      );
+      const fonteSerie = blocoDesc.length > 10 ? blocoDesc : p1;
+      const series = extractSeries(fonteSerie);
+
+      const nome =
+        extractPersonNameFromLabeledField(p2) ||
+        extractPersonNameFromLabeledField(p1) ||
+        extractPersonName(p2) ||
+        extractPersonName(p1);
+
+      return { ...base, nome, series } as Partial<FormularioData>;
+    }
+
+    case "nelmac": {
+      const blocoDesc = extrairBloco(
+        p1,
+        /DESCRI[CÇ][AÃ]O\s+DO\s*\(S\)?\s*EQUIPAMENTO/
+      );
+      const fonteNelmac = blocoDesc.length > 10 ? blocoDesc : p1;
+      const nelmacs = extractNelmacs(fonteNelmac);
+      const pats = extractPATs(fonteNelmac);
+      const termo = extractTermoNelmac(textoCompleto);
+
+      const nome =
+        extractPersonNameFromLabeledField(p2) ||
+        extractPersonNameFromLabeledField(p1) ||
+        extractPersonName(p2) ||
+        extractPersonName(p1);
+
+      return { ...base, termo, nome, nelmacs, pats } as Partial<FormularioData>;
+    }
+
+    /* ── Celular: nome pode estar em pág 1 (corpo) ou pág 2 (assinatura) ── */
+    case "celular": {
+      // Pág 1: primeiro parágrafo com nome civil
+      const nomeP1 =
+        extractPersonNameFromLabeledField(p1) || extractPersonName(p1);
+      // Pág 2: nome na área de assinatura
+      const nomeP2 =
+        extractPersonNameFromLabeledField(p2) || extractPersonName(p2);
+      // Preferir o mais longo (mais completo)
+      const nome =
+        nomeP1.split(" ").length >= nomeP2.split(" ").length
+          ? nomeP1 || nomeP2
+          : nomeP2 || nomeP1;
+
+      return { ...base, nome } as Partial<FormularioData>;
+    }
+
+    /* ── Devolução: tudo geralmente em uma página ── */
+    case "devolucao": {
+      const nome =
+        valorAposLabel(textoCompleto, /^NOME\s*[:\-–]/i) ||
+        extractPersonNameFromLabeledField(textoCompleto) ||
+        extractPersonName(p1);
+      const identificadores = extractIdentificadores(textoCompleto);
+      return { ...base, nome: norm(nome), identificadores } as Partial<FormularioData>;
+    }
+
+    /* ── Requisições ── */
+    case "requisicao-materiais":
+      return {
+        ...base,
+        objeto: extractObjectFromStructuredField(textoCompleto, tipo),
+      } as Partial<FormularioData>;
+
+    case "requisicao-servico":
+      return {
+        ...base,
+        objeto: extractObjectFromStructuredField(textoCompleto, tipo),
+      } as Partial<FormularioData>;
+
+    /* ── Contas Claro ── */
+    case "contas-claro": {
+      const { competencia, codigo } = extractClaroFields(textoCompleto);
+      return { ...base, competencia, codigo } as Partial<FormularioData>;
+    }
+
+    default:
+      return base;
+  }
 }
 
 /* ═══════════════════════════════════════════════
@@ -432,90 +610,18 @@ export function avaliarConfiancaFormulario(
 }
 
 /* ═══════════════════════════════════════════════
-   EXTRATOR PRINCIPAL POR TIPO (2ª etapa)
+   ALIASES para retrocompatibilidade
    ═══════════════════════════════════════════════ */
-export function extractFieldsByType(
-  texto: string,
-  tipo: DocumentType
-): Partial<FormularioData> {
-  const base = { tipo } as Partial<FormularioData>;
-
-  switch (tipo) {
-    case "desktop":
-    case "notebook":
-    case "monitor":
-      return {
-        ...base,
-        nome: extractPersonName(texto),
-        pats: extractPATs(texto),
-      } as Partial<FormularioData>;
-
-    case "radio":
-      return {
-        ...base,
-        nome: extractPersonName(texto),
-        series: extractSeries(texto),
-      } as Partial<FormularioData>;
-
-    case "nelmac":
-      return {
-        ...base,
-        termo: extractTermoNelmac(texto),
-        nome: extractPersonName(texto),
-        nelmacs: extractNelmacs(texto),
-        pats: extractPATs(texto),
-      } as Partial<FormularioData>;
-
-    case "celular":
-      return {
-        ...base,
-        nome: extractPersonName(texto),
-      } as Partial<FormularioData>;
-
-    case "devolucao":
-      return {
-        ...base,
-        nome: extractPersonName(texto),
-        identificadores: extractIdentificadores(texto),
-      } as Partial<FormularioData>;
-
-    case "requisicao-materiais":
-      return {
-        ...base,
-        objeto: extractObject(texto, tipo),
-      } as Partial<FormularioData>;
-
-    case "requisicao-servico":
-      return {
-        ...base,
-        objeto: extractObject(texto, tipo),
-      } as Partial<FormularioData>;
-
-    case "contas-claro": {
-      const { competencia, codigo } = extractClaroFields(texto);
-      return {
-        ...base,
-        competencia,
-        codigo,
-      } as Partial<FormularioData>;
-    }
-
-    default:
-      return base;
-  }
-}
-
-/* ═══════════════════════════════════════════════
-   ALIASES para retrocompatibilidade com autoPreencher.ts
-   ═══════════════════════════════════════════════ */
-export const extrairCampos = extractFieldsByType;
+export const extrairCampos = (texto: string, tipo: DocumentType) =>
+  extractFieldsByTypePaged([texto], tipo);
 export const extrairNomeColaborador = extractPersonName;
 export const extrairPats = extractPATs;
 export const extrairSeries = extractSeries;
 export const extrairNelmacs = extractNelmacs;
 export const extrairIdentificadores = extractIdentificadores;
-export const extrairCompetenciaClaro = (t: string) =>
-  extractClaroFields(t).competencia;
+export const extrairCompetenciaClaro = (t: string) => extractClaroFields(t).competencia;
 export const extrairCodigoClaro = (t: string) => extractClaroFields(t).codigo;
-export const extrairObjeto = extractObject;
+export const extrairObjeto = extractObjectFromStructuredField;
 export const extrairTermoNelmac = extractTermoNelmac;
+export const extractFieldsByType = (texto: string, tipo: DocumentType) =>
+  extractFieldsByTypePaged([texto], tipo);
