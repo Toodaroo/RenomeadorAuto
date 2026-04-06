@@ -1,0 +1,238 @@
+/**
+ * Pós-validação dos resultados brutos da IA.
+ *
+ * A IA retorna candidatos não classificados — este módulo aplica
+ * regras determinísticas para classificar, filtrar e normalizar
+ * os valores antes de preencher o formulário.
+ */
+
+import type { AiExtractionResult } from "./aiClient";
+import type { DocumentType } from "@/types/document";
+
+/* ─────────────────────────────────────────────────────────────
+   Tipos internos
+───────────────────────────────────────────────────────────── */
+type IdTipo = "PAT" | "SÉRIE" | "NELMAC" | "IMEI";
+
+interface Classified {
+  tipo: IdTipo;
+  valor: string;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   classifyIdentifierCandidate
+   Recebe uma string candidata e devolve a classificação correta
+   ou null se deve ser ignorada (modelo, part number, tag inválido).
+───────────────────────────────────────────────────────────── */
+export function classifyIdentifierCandidate(raw: string): Classified | null {
+  const v = raw.trim().toUpperCase().replace(/\s+/g, " ");
+  if (!v || v.length < 2) return null;
+
+  /* 1. CML2-<número> → PAT com apenas o número */
+  const cml2 = v.match(/^CML2-(\d+)$/);
+  if (cml2) return { tipo: "PAT", valor: cml2[1]! };
+
+  /* 2. PAT<número> ou PAT-<número> → PAT */
+  const patExplicit = v.match(/^PAT[-\s]?(\d{3,8})$/);
+  if (patExplicit) return { tipo: "PAT", valor: patExplicit[1]! };
+
+  /* 3. Numérico curto (4-8 dígitos) → PAT */
+  if (/^\d{4,8}$/.test(v)) return { tipo: "PAT", valor: v };
+
+  /* 4. IMEI: exatamente 15 dígitos */
+  if (/^\d{15}$/.test(v)) return { tipo: "IMEI", valor: v };
+
+  /* 5. NELMAC <número> */
+  const nelmac = v.match(/^NELMAC[-\s]?(\d+)$/);
+  if (nelmac) return { tipo: "NELMAC", valor: nelmac[1]! };
+
+  /* ── Padrões a ignorar ── */
+
+  /* 6. Modelo de monitor/display: SE + alfanumérico (ex: SE2216H) */
+  if (/^SE[A-Z0-9]{4,}$/.test(v)) return null;
+
+  /* 7. Part numbers com 3+ segmentos longos separados por traço
+        Ex: BR-0H5MNV-TVB00-22A-0V51-A03 */
+  if (/^[A-Z0-9]{2,6}(-[A-Z0-9]{3,}){3,}$/.test(v)) return null;
+
+  /* 8. Alfanumérico compacto sem traço 6-10 chars (TAG como HHOY0N3) */
+  if (/^[A-Z][A-Z0-9]{5,9}$/.test(v) && !v.includes("-")) return null;
+
+  /* 9. Strings com rótulo (contém "NUMBER", "TAG", "SERIE", etc.) */
+  const labelWords = new Set([
+    "NUMBER", "TAG", "PATRIMONIO", "SERIAL", "SERIE",
+    "IMEI", "NELMAC", "FIELD", "CAMPO",
+  ]);
+  if (v.includes(" ") && v.split(" ").some((w) => labelWords.has(w))) return null;
+
+  /* 10. Strings terminando em "-" ou ":" são rótulos */
+  if (v.endsWith("-") || v.endsWith(":")) return null;
+
+  /* Desconhecido no contexto de devolução → ignorar */
+  return null;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   filterInvalidIdentifiers
+   Remove strings claramente inválidas de qualquer array.
+───────────────────────────────────────────────────────────── */
+export function filterInvalidIdentifiers(values: string[]): string[] {
+  return values.filter((v) => {
+    const t = v.trim();
+    if (!t || t.endsWith("-") || t.endsWith(":")) return false;
+    if (t.length < 2) return false;
+    return true;
+  });
+}
+
+/* ─────────────────────────────────────────────────────────────
+   mapDevolucaoIdentifiers
+   Agrupa todos os candidatos brutos da IA, reclassifica com
+   regras determinísticas e devolve buckets limpos.
+───────────────────────────────────────────────────────────── */
+export function mapDevolucaoIdentifiers(aiResult: AiExtractionResult): {
+  pats: string[];
+  nelmacs: string[];
+  series: string[];
+  imeis: string[];
+} {
+  const allCandidates = [
+    ...aiResult.pats,
+    ...aiResult.nelmacs,
+    ...aiResult.series,
+    ...aiResult.imeis,
+  ];
+
+  const pats: string[] = [];
+  const nelmacs: string[] = [];
+  const series: string[] = [];
+  const imeis: string[] = [];
+  const seen = new Set<string>();
+
+  for (const candidate of allCandidates) {
+    const classified = classifyIdentifierCandidate(candidate);
+    if (!classified) continue;
+
+    const key = `${classified.tipo}:${classified.valor}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    switch (classified.tipo) {
+      case "PAT":    pats.push(classified.valor);    break;
+      case "NELMAC": nelmacs.push(classified.valor); break;
+      case "SÉRIE":  series.push(classified.valor);  break;
+      case "IMEI":   imeis.push(classified.valor);   break;
+    }
+  }
+
+  return { pats, nelmacs, series, imeis };
+}
+
+/* ─────────────────────────────────────────────────────────────
+   resumirMateriaisLocal
+   Fallback: quando a IA não identifica o objeto, analisa o texto
+   do OCR e devolve as categorias dominantes encontradas.
+───────────────────────────────────────────────────────────── */
+const CATEGORIAS: Array<{ palavras: string[]; label: string }> = [
+  { palavras: ["BATER"],                     label: "BATERIA" },
+  { palavras: ["ESTABILIZ"],                 label: "ESTABILIZADOR" },
+  { palavras: ["NOBREAK", "NO-BREAK", "NO BREAK"], label: "NOBREAK" },
+  { palavras: ["CABO", "CABLE"],             label: "CABO" },
+  { palavras: ["SWITCH", "COMUTADOR"],       label: "SWITCH" },
+  { palavras: ["ROTEADOR", "ROUTER"],        label: "ROTEADOR" },
+  { palavras: ["TECLADO"],                   label: "TECLADO" },
+  { palavras: ["MOUSE"],                     label: "MOUSE" },
+  { palavras: ["MONITOR"],                   label: "MONITOR" },
+  { palavras: ["NOTEBOOK"],                  label: "NOTEBOOK" },
+  { palavras: ["COMPUTADOR", "DESKTOP"],     label: "COMPUTADOR" },
+  { palavras: ["IMPRESSORA", "PRINTER"],     label: "IMPRESSORA" },
+  { palavras: ["HEADSET", "FONE"],           label: "HEADSET" },
+  { palavras: ["CARTUCHO", "TONER"],         label: "CARTUCHO" },
+  { palavras: ["RADIO", "RÁDIO"],            label: "RADIO" },
+  { palavras: ["MEMORIA", "HD", "SSD"],      label: "ARMAZENAMENTO" },
+];
+
+export function resumirMateriaisLocal(pages: string[]): string | null {
+  const text = pages.join(" ").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const encontrados: string[] = [];
+
+  for (const { palavras, label } of CATEGORIAS) {
+    if (palavras.some((p) => text.includes(p)) && !encontrados.includes(label)) {
+      encontrados.push(label);
+    }
+  }
+
+  if (encontrados.length === 0) return null;
+  /* Une com " E " se múltiplas categorias, senão retorna a única no plural */
+  if (encontrados.length === 1) {
+    const label = encontrados[0]!;
+    return label.endsWith("A") || label.endsWith("O") ? label + "S" : label;
+  }
+  return encontrados.join(" E ");
+}
+
+/* ─────────────────────────────────────────────────────────────
+   extrairNomeRadioLocal
+   Fallback: busca o nome do colaborador no texto da página 2
+   usando padrões de rótulo típicos de formulário de rádio.
+───────────────────────────────────────────────────────────── */
+export function extrairNomeRadioLocal(pages: string[]): string | null {
+  const page2 = (pages[1] ?? pages[0] ?? "").toUpperCase();
+
+  const padroes = [
+    /NOME\s+DO\s+USU[AÁ]RIO\s*[:\-]?\s*([A-Z][A-Z\s]{4,50})/,
+    /USU[AÁ]RIO\s*[:\-]?\s*([A-Z][A-Z\s]{4,50})/,
+    /NOME\s*[:\-]\s*([A-Z][A-Z\s]{4,50})/,
+    /SOLICITANTE\s*[:\-]?\s*([A-Z][A-Z\s]{4,50})/,
+  ];
+
+  for (const padrao of padroes) {
+    const match = page2.match(padrao);
+    if (match?.[1]) {
+      return match[1].trim().replace(/\s+/g, " ");
+    }
+  }
+  return null;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   normalizeAiExtraction
+   Ponto de entrada principal: recebe o resultado bruto da IA
+   e aplica normalização específica para cada tipo de documento.
+───────────────────────────────────────────────────────────── */
+export function normalizeAiExtraction(
+  tipo: DocumentType,
+  aiResult: AiExtractionResult,
+  pages: string[]
+): AiExtractionResult {
+  switch (tipo) {
+    case "devolucao": {
+      /* Reclassifica todos os candidatos com regras determinísticas */
+      const { pats, nelmacs, series, imeis } = mapDevolucaoIdentifiers(aiResult);
+      return { ...aiResult, pats, nelmacs, series, imeis };
+    }
+
+    case "radio": {
+      /* Fallback local se a IA não preencheu o nome */
+      const nome = aiResult.collaboratorName?.trim();
+      if (!nome) {
+        const nomeLocal = extrairNomeRadioLocal(pages);
+        if (nomeLocal) return { ...aiResult, collaboratorName: nomeLocal };
+      }
+      return aiResult;
+    }
+
+    case "requisicao-materiais": {
+      /* Fallback local se a IA não identificou o objeto */
+      const obj = aiResult.object?.trim();
+      if (!obj) {
+        const objLocal = resumirMateriaisLocal(pages);
+        if (objLocal) return { ...aiResult, object: objLocal };
+      }
+      return aiResult;
+    }
+
+    default:
+      return aiResult;
+  }
+}

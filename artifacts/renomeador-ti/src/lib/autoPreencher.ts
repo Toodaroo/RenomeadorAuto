@@ -2,6 +2,7 @@ import { obterTextosPorPagina, renderizarPaginasComoBase64 } from "./ocr";
 import { classificarDocumento } from "./classificador";
 import { extractFieldsByTypePaged, avaliarConfiancaFormulario } from "./extrator";
 import { chamarIaExtract, aiResultToFormulario, isAiSupportedType } from "./aiClient";
+import { normalizeAiExtraction } from "./aiNormalizer";
 import type { OcrResultado, OcrProgressoCallback } from "@/types/ocr";
 import type { DocumentType } from "@/types/document";
 
@@ -75,10 +76,17 @@ export async function autoPreencherArquivo(
           pageImages = undefined;
         }
 
-        const aiResult = await chamarIaExtract(
+        const aiResultRaw = await chamarIaExtract(
           classificacao.tipo as DocumentType,
           paginas,
           pageImages
+        );
+
+        /* ── Pós-validação: normaliza candidatos com regras determinísticas ── */
+        const aiResult = normalizeAiExtraction(
+          classificacao.tipo as DocumentType,
+          aiResultRaw,
+          paginas
         );
 
         const formularioAi = aiResultToFormulario(
@@ -218,11 +226,12 @@ function mergeFormularios(
     }
   }
 
-  /* Para devolucao: identificadores — prefere IA se tem mais ou local vazio */
+  /* Para devolucao: identificadores normalizados pela IA têm prioridade.
+     Após normalização determinística, o resultado da IA é mais confiável
+     que o parser local (que não sabe distinguir PAT de SÉRIE). */
   if (tipo === "devolucao") {
-    const localIds = local["identificadores"] as unknown[] | undefined;
     const aiIds = ai["identificadores"] as unknown[] | undefined;
-    if ((aiIds?.length ?? 0) > (localIds?.length ?? 0)) {
+    if (aiIds && aiIds.length > 0) {
       merged["identificadores"] = aiIds;
     }
   }

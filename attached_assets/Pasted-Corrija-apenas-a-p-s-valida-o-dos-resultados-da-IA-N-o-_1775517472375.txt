@@ -1,0 +1,50 @@
+Corrija apenas a pós-validação dos resultados da IA. Não mexa em mais nada.
+
+Problema:
+A IA está extraindo candidatos corretos do documento, mas o app está classificando tudo errado ao preencher o formulário.
+
+Exemplo crítico: Termo de Devolução
+Hoje o sistema está pegando vários identificadores do bloco de observações e preenchendo todos como SÉRIE.
+Isso está errado.
+
+Quero que a IA continue sugerindo candidatos, mas o código local deve validar e reclassificar antes de preencher os campos.
+
+Regras obrigatórias para TERMO DE DEVOLUÇÃO:
+- se encontrar CML2-211, converter para PAT com valor 211
+- se encontrar CML2-266, converter para PAT com valor 266
+- não tratar automaticamente CML2-XXX como SÉRIE
+- ignorar modelo de equipamento, como SE2216H
+- ignorar identificadores longos de modelo/part number como BR-0H5MNV-TVB00-22A-0V51-A03
+- ignorar TAG NUMBER alfanumérico como HHOY0N3, a menos que exista regra explícita para usar isso
+- preencher no nome final apenas os identificadores realmente aceitos pela regra documental
+
+Quero uma camada local depois da IA:
+1. receber os candidatos brutos da IA
+2. classificar cada candidato com regras determinísticas
+3. montar os identificadores finais corretos
+4. só depois preencher o formulário
+
+Crie ou ajuste funções como:
+- normalizeAiExtraction()
+- classifyIdentifierCandidate()
+- mapDevolucaoIdentifiers()
+- filterInvalidIdentifiers()
+
+Regras de classificação:
+- padrão CML2-<número> => PAT
+- padrão PAT<número> => PAT
+- padrão IMEI => IMEI
+- padrão NELMAC <número> => NELMAC
+- padrão SÉRIE ou serial explícito de rádio => SÉRIE
+- modelo de monitor/computador não deve entrar como identificador final
+- TAG NUMBER não deve virar SÉRIE automaticamente
+
+Também ajustar:
+- em Requisição de Materiais, se a IA falhar, resumir localmente a tabela em categorias dominantes
+- se houver itens de bateria e estabilizador, preencher objeto como BATERIAS E ESTABILIZADOR
+
+Também ajustar:
+- em Rádio, se a IA não preencher nome, usar fallback local da página 2 no campo “Nome do usuário”
+
+Não altere UI, tema, login, preview, downloads ou fluxo manual.
+Mostre apenas os arquivos alterados e revise build.
