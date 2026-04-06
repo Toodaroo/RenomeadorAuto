@@ -1,7 +1,7 @@
 import { obterTextosPorPagina, renderizarPaginasComoBase64 } from "./ocr";
 import { classificarDocumento } from "./classificador";
 import { extractFieldsByTypePaged, avaliarConfiancaFormulario } from "./extrator";
-import { chamarIaExtract, aiResultToFormulario, precisaDeIa } from "./aiClient";
+import { chamarIaExtract, aiResultToFormulario, isAiSupportedType } from "./aiClient";
 import type { OcrResultado, OcrProgressoCallback } from "@/types/ocr";
 import type { DocumentType } from "@/types/document";
 
@@ -61,8 +61,8 @@ export async function autoPreencherArquivo(
     const statusLocal =
       camposFaltando.length === 0 && confiancaLocal >= 55 ? "pronto" : "revisar";
 
-    /* ── 5. Reforço via IA (apenas quando necessário) ── */
-    if (precisaDeIa(classificacao.tipo as DocumentType, formulario, statusLocal)) {
+    /* ── 5. Reforço via IA (sempre para tipos suportados — corrige OCR ruim) ── */
+    if (isAiSupportedType(classificacao.tipo as DocumentType)) {
       onProgresso("Refinando com IA...", 88);
       try {
         /* Captura imagens das páginas para leitura visual — resolve OCR ruim */
@@ -177,7 +177,13 @@ export async function autoPreencherArquivo(
 
 /**
  * Mescla o formulário local com o resultado da IA.
- * A IA só preenche campos que o parser local deixou vazios.
+ *
+ * Para campos de texto (nome, objeto, termo):
+ *   - A IA sempre prevalece quando retorna algo não-vazio.
+ *     OCR produz artefatos ("MOTAROTA", "CABO") que a IA corrige visualmente.
+ *
+ * Para listas (series, pats, etc.):
+ *   - Usa-se o maior conjunto; se a IA tem mais itens, prefere a IA.
  */
 function mergeFormularios(
   local: Record<string, unknown>,
@@ -186,29 +192,32 @@ function mergeFormularios(
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...local, tipo };
 
+  /* Texto: IA prevalece quando tem valor */
   const camposTexto = ["nome", "objeto", "termo"];
   for (const campo of camposTexto) {
-    const localVal = local[campo];
-    const aiVal = ai[campo];
-    if ((!localVal || String(localVal).trim() === "") && aiVal && String(aiVal).trim() !== "") {
-      merged[campo] = aiVal;
+    const aiVal = String(ai[campo] ?? "").trim();
+    if (aiVal !== "") {
+      merged[campo] = ai[campo];
     }
   }
 
+  /* Listas: usa IA se tem mais itens ou local está vazio */
   const camposLista = ["pats", "nelmacs", "series", "imeis"];
   for (const campo of camposLista) {
     const localList = local[campo] as unknown[] | undefined;
     const aiList = ai[campo] as unknown[] | undefined;
-    if ((!localList || localList.length === 0) && aiList && aiList.length > 0) {
+    const localLen = localList?.length ?? 0;
+    const aiLen = aiList?.length ?? 0;
+    if (aiLen > localLen) {
       merged[campo] = aiList;
     }
   }
 
-  /* Para devolucao: mescla identificadores se vazio */
+  /* Para devolucao: identificadores — prefere IA se tem mais ou local vazio */
   if (tipo === "devolucao") {
     const localIds = local["identificadores"] as unknown[] | undefined;
     const aiIds = ai["identificadores"] as unknown[] | undefined;
-    if ((!localIds || localIds.length === 0) && aiIds && aiIds.length > 0) {
+    if ((aiIds?.length ?? 0) > (localIds?.length ?? 0)) {
       merged["identificadores"] = aiIds;
     }
   }
