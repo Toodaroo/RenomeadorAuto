@@ -8,6 +8,7 @@ const AI_SUPPORTED_TYPES = new Set([
   "requisicao-materiais",
   "requisicao-servico",
   "devolucao",
+  "nelmac",
 ]);
 
 export interface AiExtractionInput {
@@ -78,6 +79,15 @@ TIPO: Requisição de Serviço
 - Corrija erros de OCR óbvios (ex: "MOTAROTA" → "MOTOROLA", "COMUNICACAO" → "COMUNICACAO").
 - Se não conseguir identificar, retorne object=null (NUNCA use "NAO IDENTIFICADO").
 - Exemplo esperado: "MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA"`,
+
+    nelmac: `
+TIPO: Termo de Responsabilidade / NELMAC
+- Extraia o nome do colaborador do campo rotulado "Nome", "Nome do Colaborador" ou similar.
+- NUNCA use o cabeçalho, rodapé, assinatura ou cargo como nome.
+- O nome deve ser completo, em maiúsculas, sem títulos ou cargos.
+- Extraia os números NELMAC — geralmente precedidos pela palavra "NELMAC" seguida de número (ex: "NELMAC 1302").
+  Coloque apenas o número no array "nelmacs" (ex: "1302", "2079").
+- Se não encontrar o nome, retorne collaboratorName=null e reviewNeeded=true.`,
 
     devolucao: `
 TIPO: Termo de Devolução

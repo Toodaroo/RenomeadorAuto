@@ -222,6 +222,31 @@ export function normalizeAiExtraction(
       return aiResult;
     }
 
+    case "nelmac": {
+      /* Fallback local para o nome do colaborador (mesmos rótulos do rádio) */
+      const nome = aiResult.collaboratorName?.trim();
+      if (!nome) {
+        /* Nelmac tem o nome na página 1; tenta p1 primeiro, depois p2 */
+        const p1 = (pages[0] ?? "").toUpperCase();
+        const padroes = [
+          /NOME\s+DO\s+COLAB[A-Z]*\s*[:\-]?\s*([A-Z][A-Z\s]{4,50})/,
+          /NOME\s+DO\s+FUNC[A-Z]*\s*[:\-]?\s*([A-Z][A-Z\s]{4,50})/,
+          /NOME\s*[:\-]\s*([A-Z][A-Z\s]{4,50})/,
+          /RESPONS[AÁ]VEL\s*[:\-]?\s*([A-Z][A-Z\s]{4,50})/,
+        ];
+        for (const padrao of padroes) {
+          const m = p1.match(padrao);
+          if (m?.[1]) {
+            return { ...aiResult, collaboratorName: m[1].trim().replace(/\s+/g, " ") };
+          }
+        }
+        /* Tenta a mesma função que usa a página 2 */
+        const nomeLocal = extrairNomeRadioLocal(pages);
+        if (nomeLocal) return { ...aiResult, collaboratorName: nomeLocal };
+      }
+      return aiResult;
+    }
+
     case "requisicao-materiais": {
       /* Fallback local se a IA não identificou o objeto */
       const obj = aiResult.object?.trim();

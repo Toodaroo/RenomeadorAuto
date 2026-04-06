@@ -17,6 +17,7 @@ const AI_SUPPORTED_TYPES: DocumentType[] = [
   "requisicao-materiais",
   "requisicao-servico",
   "devolucao",
+  "nelmac",
 ];
 
 export function isAiSupportedType(tipo: DocumentType | ""): tipo is DocumentType {
@@ -86,6 +87,13 @@ export function aiResultToFormulario(
         identificadores,
       };
     }
+
+    case "nelmac":
+      return {
+        tipo: "nelmac",
+        nome: ai.collaboratorName ?? "",
+        nelmacs: ai.nelmacs,
+      };
 
     default:
       return {};
