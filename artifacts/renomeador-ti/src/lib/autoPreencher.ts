@@ -192,11 +192,15 @@ function mergeFormularios(
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...local, tipo };
 
-  /* Texto: IA prevalece quando tem valor */
+  /* Texto: IA prevalece quando tem valor real (não é placeholder de "não encontrado") */
+  const VALORES_NULOS = new Set([
+    "NAO IDENTIFICADO", "NAO ENCONTRADO", "DESCONHECIDO",
+    "N/A", "NA", "NULL", "NONE", "INDEFINIDO",
+  ]);
   const camposTexto = ["nome", "objeto", "termo"];
   for (const campo of camposTexto) {
-    const aiVal = String(ai[campo] ?? "").trim();
-    if (aiVal !== "") {
+    const aiVal = String(ai[campo] ?? "").trim().toUpperCase();
+    if (aiVal !== "" && !VALORES_NULOS.has(aiVal)) {
       merged[campo] = ai[campo];
     }
   }

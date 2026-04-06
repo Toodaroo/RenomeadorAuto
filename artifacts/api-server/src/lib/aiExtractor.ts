@@ -64,23 +64,30 @@ TIPO: Rádio de Comunicação
 
     "requisicao-materiais": `
 TIPO: Requisição de Materiais
-- Extraia o campo "object" a partir dos ITENS DA TABELA de materiais, não do cabeçalho.
-- Resuma semanticamente as categorias principais dos itens encontrados.
-- Exemplo: se houver baterias e estabilizador na lista, retorne "BATERIAS E ESTABILIZADOR".
+- Extraia o campo "object" a partir dos ITENS DA TABELA de materiais visível na imagem ou no texto.
+- Olhe principalmente a coluna "DESCRIÇÃO" ou "ITEM" da tabela.
+- Resuma semanticamente as categorias principais dos itens em MAIÚSCULAS.
+- Exemplos: "CABO DE REDE", "BATERIAS E ESTABILIZADOR", "NOBREAK E CABO USB".
+- Se não conseguir identificar nenhum item da tabela, retorne object=null (NUNCA use "NAO IDENTIFICADO").
 - Não use o título do documento como objeto.`,
 
     "requisicao-servico": `
 TIPO: Requisição de Serviço
 - Extraia o campo "object" a partir da DESCRIÇÃO PRINCIPAL do serviço solicitado.
 - Use o detalhamento apenas como complemento.
-- Remova ruídos de OCR, datas, códigos numéricos e palavras contaminadas.
+- Corrija erros de OCR óbvios (ex: "MOTAROTA" → "MOTOROLA", "COMUNICACAO" → "COMUNICACAO").
+- Se não conseguir identificar, retorne object=null (NUNCA use "NAO IDENTIFICADO").
 - Exemplo esperado: "MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA"`,
 
     devolucao: `
 TIPO: Termo de Devolução
 - O nome do colaborador deve vir do campo rotulado "Nome" no formulário.
 - NUNCA use o cabeçalho do documento como nome.
-- Extraia identificadores (PATs, séries, IMEIs) do conteúdo do formulário e observações.`,
+- Extraia identificadores do conteúdo do formulário com atenção aos tipos:
+  * PAT/PATRIMÔNIO: código patrimonial interno da empresa — geralmente um número curto (ex: "12345", "PAT001"). Coloque em "pats".
+  * SÉRIE: número de série do fabricante — alfanumérico, formato do fabricante (ex: "CML2-211", "HHOYON3", "SN-2024-001"). Coloque em "series".
+  * IMEI: número de 15 dígitos de celulares. Coloque em "imeis".
+- Se o documento listar apenas números de série (sem PAT explícito), coloque em "series", não em "pats".`,
   };
 
   const typeRule = typeInstructions[docType] ?? `TIPO: ${docType}`;
