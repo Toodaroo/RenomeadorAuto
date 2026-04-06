@@ -28,5 +28,5 @@ timeoutMs = 20000
 [userenv]
 
 [userenv.shared]
-OPENAI_AI_PRIMARY_MODEL = "gpt-4o-mini"
-OPENAI_AI_FALLBACK_MODEL = "gpt-4o-mini"
+OPENAI_AI_PRIMARY_MODEL = "gpt-5.4-nano"
+OPENAI_AI_FALLBACK_MODEL = "gpt-5.4-mini"
