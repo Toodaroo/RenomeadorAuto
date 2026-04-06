@@ -1,0 +1,139 @@
+Quero que você EVOLUA o projeto atual para adicionar uma camada de IA que AJUDE o OCR a interpretar documentos, sem refazer o app e sem quebrar nada que já funciona.
+
+IMPORTANTE:
+- Não recomece o projeto.
+- Não refaça a UI.
+- Não remova o OCR atual.
+- Não altere o tema.
+- Não altere autenticação.
+- Não quebre preview de PDF, downloads, modo manual ou fluxo atual.
+- Preserve a arquitetura existente e adicione a IA como uma nova camada de interpretação.
+
+OBJETIVO:
+Hoje o OCR lê texto, mas erra na interpretação lógica do documento.
+Quero manter o OCR para leitura bruta e usar IA para extrair campos estruturados com mais inteligência.
+
+ARQUITETURA DESEJADA:
+1. OCR continua existindo
+2. depois do OCR, criar uma camada de IA
+3. a IA recebe:
+   - tipo documental sugerido
+   - texto OCR por página
+   - quando necessário, imagem da página ou crop da região
+4. a IA devolve apenas campos estruturados
+5. o sistema normaliza, valida e monta o nome final
+6. se faltar algo, marcar REVISAR
+
+QUERO USAR OPENAI API.
+
+IMPLEMENTAÇÃO TÉCNICA:
+- usar a SDK oficial OpenAI no backend
+- configurar via variável de ambiente OPENAI_API_KEY
+- criar uma rota nova no backend:
+  POST /api/ai/extract
+- usar Responses API
+- usar saída estruturada com JSON Schema
+- não retornar texto livre da IA
+- retornar sempre JSON validado
+
+REGRA IMPORTANTE:
+A IA NÃO deve “renomear o arquivo”.
+A IA deve apenas EXTRair CAMPOS.
+
+EXEMPLO DE CAMPOS DE SAÍDA:
+{
+  "docType": "radio",
+  "collaboratorName": "ROGERIO DA HORA DE PAULA",
+  "pats": [],
+  "nelmacs": [],
+  "series": ["278TYXC943"],
+  "imeis": [],
+  "object": null,
+  "reviewNeeded": false
+}
+
+TIPOS INICIAIS PARA SUPORTE COM IA:
+- Rádio
+- Requisição de Materiais
+- Requisição de Serviço
+- Termo de Devolução
+
+REGRAS POR TIPO:
+
+1. Rádio
+- usar a página 1 para série
+- usar a página 2 para nome do colaborador
+- priorizar a linha “Nome do usuário:”
+- nunca usar cabeçalho, assinatura ou observações como nome
+
+2. Requisição de Materiais
+- o objeto não deve vir só do cabeçalho
+- priorizar a tabela de itens
+- resumir semanticamente as categorias principais
+- exemplo esperado:
+  BATERIAS E ESTABILIZADOR
+
+3. Requisição de Serviço
+- o objeto deve vir da descrição principal do serviço
+- usar detalhamento apenas como complemento
+- limpar ruído de OCR, datas, códigos e palavras contaminadas
+- exemplo esperado:
+  MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA
+
+4. Termo de Devolução
+- nome deve vir do campo do formulário “Nome”
+- identificadores devem ser extraídos do conteúdo do formulário e observações
+- nunca usar cabeçalho como nome
+
+PROMPT INTERNO DA IA:
+Crie um prompt backend forte para a OpenAI com estas regras:
+- não invente valores
+- ignore cabeçalho, rodapé, assinatura e carimbo
+- use o tipo documental como contexto
+- priorize campos rotulados
+- se houver dúvida, retorne null no campo e reviewNeeded=true
+- retorne somente JSON no schema definido
+
+SCHEMA:
+Crie JSON Schema estrito para a resposta da IA, com:
+- docType
+- collaboratorName
+- pats
+- nelmacs
+- series
+- imeis
+- object
+- reviewNeeded
+
+BACKEND:
+- criar serviço separado, algo como aiExtractor.ts
+- criar rota /api/ai/extract
+- validar resposta da OpenAI antes de devolver ao frontend
+- tratar erro e timeout
+- não expor a chave no frontend
+
+FRONTEND:
+- integrar sem refazer a interface
+- no fluxo de auto preenchimento, chamar a IA apenas quando:
+  - faltarem campos importantes
+  - ou o parser local marcar REVISAR
+- manter tudo editável manualmente depois
+- preservar o preenchimento atual e usar a IA como reforço
+
+CUSTO E PERFORMANCE:
+- não chamar IA para todo arquivo sem necessidade
+- primeiro tentar parser local + OCR
+- usar IA só nos casos difíceis ou incompletos
+- preferir enviar apenas a página ou região relevante, não o PDF inteiro
+
+ENTREGA:
+Quero que você:
+1. implemente essa camada de IA no projeto atual
+2. preserve tudo que já funciona
+3. crie a rota backend
+4. crie o serviço de integração com OpenAI
+5. crie o schema JSON
+6. integre no auto preenchimento
+7. mostre quais arquivos foram criados ou alterados
+8. revise erros de build
+9. não refatore por refatorar
