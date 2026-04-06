@@ -1,0 +1,64 @@
+Adicione um botão global de “Auto preencher todos” na tela principal, sem quebrar nada que já existe.
+
+IMPORTANTE:
+- Não recomece o projeto.
+- Não altere o tema.
+- Não altere autenticação.
+- Não altere preview PDF.
+- Não mexa no modo manual.
+- Não remova o botão individual “Auto preencher” de cada card.
+- Preserve toda a lógica atual de auto preenchimento por arquivo.
+
+OBJETIVO:
+Criar um botão global no topo da listagem de arquivos, ao lado da contagem de arquivos, para executar o auto preenchimento em todos os PDFs da fila.
+
+COMPORTAMENTO ESPERADO:
+1. Criar botão:
+- texto: “Auto preencher todos”
+- posição: na mesma linha da contagem de arquivos
+- visual consistente com o botão roxo atual de “Auto preencher”
+
+2. Ao clicar:
+- executar a mesma lógica já usada no botão individual
+- aplicar em todos os arquivos da fila
+- processar um por um, em sequência
+- não disparar todos em paralelo
+- respeitar a ordem da lista
+
+3. Regras:
+- pular arquivos já processados com sucesso, se fizer sentido
+- ou reprocessar apenas se o usuário clicar novamente com intenção clara
+- não duplicar identificadores
+- não apagar dados manuais já preenchidos sem critério
+
+4. Estados visuais:
+- enquanto estiver rodando, desabilitar o botão global
+- mostrar texto como:
+  - “Processando...”
+  - ou “Auto preenchendo X/Y”
+- cada card deve continuar mostrando seu próprio estado
+- ao finalizar, voltar ao estado normal
+
+5. Comportamento em erro:
+- se um arquivo falhar, continuar os próximos
+- no final, manter os que falharam como REVISAR ou ERRO
+- não interromper o lote inteiro por causa de um único arquivo
+
+6. Reutilização:
+- não criar uma segunda lógica separada
+- reutilizar a função já existente do auto preenchimento individual
+- criar apenas um orquestrador para chamar essa função em lote
+
+7. Arquitetura:
+- adicionar algo como:
+  - autoPreencherTodos()
+  - isProcessingAll
+  - progressAll
+- manter código limpo
+- evitar duplicação
+
+8. Entrega:
+- implemente o botão global
+- preserve o botão individual por card
+- revise erros de build
+- mostre quais arquivos foram alterados

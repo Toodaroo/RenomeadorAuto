@@ -3,7 +3,7 @@ import type { DocumentType, FormularioData } from "@/types/document";
 import { DropZone } from "@/components/DropZone";
 import { CardArquivo } from "@/components/CardArquivo";
 import { EstadoVazio } from "@/components/EstadoVazio";
-import { CheckCircle } from "lucide-react";
+import { CheckCircle, Loader2, Wand2 } from "lucide-react";
 import { gerarNomeFinal } from "@/lib/geradorNome";
 
 export function Home() {
@@ -15,11 +15,24 @@ export function Home() {
     atualizarFormulario,
     limparFormulario,
     iniciarOcr,
+    iniciarOcrTodos,
+    processandoTodos,
+    progressoTodos,
   } = useArquivos();
 
   const prontos = arquivos.filter((a) =>
     gerarNomeFinal(a.formulario, a.extensao).valido
   ).length;
+
+  const pendentes = arquivos.filter(
+    (a) => a.ocrStatus !== "pronto" && a.ocrStatus !== "processando"
+  ).length;
+
+  const labelBotaoTodos = processandoTodos
+    ? progressoTodos
+      ? `Auto preenchendo ${progressoTodos.atual}/${progressoTodos.total}`
+      : "Processando..."
+    : "Auto preencher todos";
 
   return (
     <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
@@ -49,6 +62,29 @@ export function Home() {
               </div>
             )}
           </div>
+
+          {pendentes > 0 && (
+            <button
+              onClick={iniciarOcrTodos}
+              disabled={processandoTodos}
+              aria-label="Auto preencher todos os arquivos"
+              className={`
+                flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
+                border transition-all duration-200
+                ${processandoTodos
+                  ? "border-arcano/30 bg-arcano/5 text-arcano cursor-not-allowed"
+                  : "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 hover:border-primary/50"
+                }
+              `}
+            >
+              {processandoTodos ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Wand2 className="h-3.5 w-3.5" />
+              )}
+              {labelBotaoTodos}
+            </button>
+          )}
         </div>
       )}
 

@@ -28,8 +28,15 @@ function itemInicial(f: File): ArquivoItem {
   };
 }
 
+export interface ProgressoTodos {
+  atual: number;
+  total: number;
+}
+
 export function useArquivos() {
   const [arquivos, setArquivos] = useState<ArquivoItem[]>([]);
+  const [processandoTodos, setProcessandoTodos] = useState(false);
+  const [progressoTodos, setProgressoTodos] = useState<ProgressoTodos | null>(null);
 
   const atualizarItem = useCallback(
     (id: string, patch: Partial<ArquivoItem>) => {
@@ -103,10 +110,11 @@ export function useArquivos() {
     );
   }, []);
 
-  const iniciarOcr = useCallback(
-    async (id: string) => {
-      const item = arquivos.find((a) => a.id === id);
-      if (!item) return;
+  /* ── Núcleo: processa um ArquivoItem diretamente ──
+     Não depende de `arquivos`, portanto não fica stale entre iterações. */
+  const processarItem = useCallback(
+    async (item: ArquivoItem) => {
+      const id = item.id;
 
       atualizarItem(id, {
         ocrStatus: "processando",
@@ -125,7 +133,6 @@ export function useArquivos() {
       };
 
       const resultado = await autoPreencherArquivo(item.arquivo, onProgresso);
-
       const novoStatus: OcrStatus = resultado.status;
 
       setArquivos((prev) =>
@@ -145,8 +152,46 @@ export function useArquivos() {
         })
       );
     },
-    [arquivos, atualizarItem]
+    [atualizarItem]
   );
+
+  /* ── Botão individual por card ── */
+  const iniciarOcr = useCallback(
+    async (id: string) => {
+      const item = arquivos.find((a) => a.id === id);
+      if (!item) return;
+      await processarItem(item);
+    },
+    [arquivos, processarItem]
+  );
+
+  /* ── Botão global: processa todos em sequência ──
+     Pula arquivos já em "pronto" e os que estão atualmente "processando".
+     Erros individuais não interrompem o lote. */
+  const iniciarOcrTodos = useCallback(async () => {
+    if (processandoTodos) return;
+
+    const paraProcessar = arquivos.filter(
+      (a) => a.ocrStatus !== "pronto" && a.ocrStatus !== "processando"
+    );
+    if (paraProcessar.length === 0) return;
+
+    setProcessandoTodos(true);
+    setProgressoTodos({ atual: 0, total: paraProcessar.length });
+
+    for (let i = 0; i < paraProcessar.length; i++) {
+      const item = paraProcessar[i]!;
+      setProgressoTodos({ atual: i + 1, total: paraProcessar.length });
+      try {
+        await processarItem(item);
+      } catch {
+        /* Continua o próximo mesmo se este falhar */
+      }
+    }
+
+    setProcessandoTodos(false);
+    setProgressoTodos(null);
+  }, [processandoTodos, arquivos, processarItem]);
 
   return {
     arquivos,
@@ -157,5 +202,8 @@ export function useArquivos() {
     limparFormulario,
     togglePreview,
     iniciarOcr,
+    iniciarOcrTodos,
+    processandoTodos,
+    progressoTodos,
   };
 }
