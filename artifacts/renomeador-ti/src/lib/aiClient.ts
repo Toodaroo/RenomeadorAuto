@@ -25,13 +25,14 @@ export function isAiSupportedType(tipo: DocumentType | ""): tipo is DocumentType
 
 export async function chamarIaExtract(
   docType: DocumentType,
-  pages: string[]
+  pages: string[],
+  pageImages?: string[]
 ): Promise<AiExtractionResult> {
   const res = await fetch("/api/ai/extract", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ docType, pages }),
+    body: JSON.stringify({ docType, pages, pageImages }),
   });
 
   if (!res.ok) {

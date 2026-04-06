@@ -13,6 +13,7 @@ const AI_SUPPORTED_TYPES = new Set([
 export interface AiExtractionInput {
   docType: string;
   pages: string[];
+  pageImages?: string[];
 }
 
 export interface AiExtractionResult {
@@ -150,14 +151,34 @@ async function callModel(
   model: string,
   systemPrompt: string,
   userPrompt: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  pageImages?: string[]
 ): Promise<Omit<AiExtractionResult, "usedModel">> {
+  /* Monta conteúdo do usuário: texto + imagens opcionais */
+  type ContentPart =
+    | { type: "input_text"; text: string }
+    | { type: "input_image"; image_url: string; detail: "low" | "high" | "auto" | "original" };
+
+  const userContent: ContentPart[] = [{ type: "input_text", text: userPrompt }];
+
+  if (pageImages && pageImages.length > 0) {
+    for (const b64 of pageImages) {
+      if (b64) {
+        userContent.push({
+          type: "input_image",
+          image_url: `data:image/jpeg;base64,${b64}`,
+          detail: "auto",
+        });
+      }
+    }
+  }
+
   const response = await client.responses.create(
     {
       model,
       input: [
         { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
+        { role: "user", content: userContent },
       ],
       text: {
         format: {
@@ -208,10 +229,12 @@ export async function extractWithAi(
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
 
   try {
+    const hasImages = (input.pageImages?.length ?? 0) > 0;
+    logger.info({ docType: input.docType, model: primary, hasImages }, "Extração via IA — modelo primário");
+
     /* Tenta com o modelo primário */
     try {
-      logger.info({ docType: input.docType, model: primary }, "Extração via IA — modelo primário");
-      const result = await callModel(client, primary, systemPrompt, userPrompt, controller.signal);
+      const result = await callModel(client, primary, systemPrompt, userPrompt, controller.signal, input.pageImages);
       logger.info({ docType: input.docType, model: primary, reviewNeeded: result.reviewNeeded }, "IA concluída");
       return { ...result, usedModel: primary };
     } catch (primaryErr) {
@@ -223,7 +246,7 @@ export async function extractWithAi(
         "Modelo primário indisponível — usando fallback"
       );
 
-      const result = await callModel(client, fallback, systemPrompt, userPrompt, controller.signal);
+      const result = await callModel(client, fallback, systemPrompt, userPrompt, controller.signal, input.pageImages);
       logger.info({ docType: input.docType, model: fallback, reviewNeeded: result.reviewNeeded }, "IA concluída (fallback)");
       return { ...result, usedModel: fallback };
     }

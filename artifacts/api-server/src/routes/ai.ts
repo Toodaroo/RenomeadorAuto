@@ -4,7 +4,7 @@ import { extractWithAi, isAiSupportedType, type AiExtractionInput } from "../lib
 const router: IRouter = Router();
 
 router.post("/ai/extract", async (req: Request, res: Response) => {
-  const body = req.body as { docType?: unknown; pages?: unknown };
+  const body = req.body as { docType?: unknown; pages?: unknown; pageImages?: unknown };
 
   if (!body.docType || typeof body.docType !== "string") {
     res.status(400).json({ ok: false, message: "Campo 'docType' obrigatório e deve ser string." });
@@ -22,9 +22,18 @@ router.post("/ai/extract", async (req: Request, res: Response) => {
     return;
   }
 
+  let pageImages: string[] | undefined;
+  if (Array.isArray(body.pageImages)) {
+    const imgs = body.pageImages as unknown[];
+    if (imgs.every((i) => typeof i === "string")) {
+      pageImages = imgs as string[];
+    }
+  }
+
   const input: AiExtractionInput = {
     docType: body.docType,
     pages: pages as string[],
+    pageImages,
   };
 
   if (!isAiSupportedType(input.docType)) {

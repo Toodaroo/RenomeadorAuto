@@ -1,4 +1,4 @@
-import { obterTextosPorPagina } from "./ocr";
+import { obterTextosPorPagina, renderizarPaginasComoBase64 } from "./ocr";
 import { classificarDocumento } from "./classificador";
 import { extractFieldsByTypePaged, avaliarConfiancaFormulario } from "./extrator";
 import { chamarIaExtract, aiResultToFormulario, precisaDeIa } from "./aiClient";
@@ -65,9 +65,19 @@ export async function autoPreencherArquivo(
     if (precisaDeIa(classificacao.tipo as DocumentType, formulario, statusLocal)) {
       onProgresso("Refinando com IA...", 88);
       try {
+        /* Captura imagens das páginas para leitura visual — resolve OCR ruim */
+        onProgresso("Preparando imagens para IA...", 89);
+        let pageImages: string[] | undefined;
+        try {
+          pageImages = await renderizarPaginasComoBase64(file, Math.min(paginas.length, 2));
+        } catch {
+          pageImages = undefined;
+        }
+
         const aiResult = await chamarIaExtract(
           classificacao.tipo as DocumentType,
-          paginas
+          paginas,
+          pageImages
         );
 
         const formularioAi = aiResultToFormulario(
