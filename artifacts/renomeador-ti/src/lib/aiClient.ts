@@ -9,6 +9,7 @@ export interface AiExtractionResult {
   imeis: string[];
   object: string | null;
   reviewNeeded: boolean;
+  usedModel: string;
 }
 
 const AI_SUPPORTED_TYPES: DocumentType[] = [

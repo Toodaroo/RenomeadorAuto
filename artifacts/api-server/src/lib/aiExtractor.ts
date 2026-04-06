@@ -24,6 +24,7 @@ export interface AiExtractionResult {
   imeis: string[];
   object: string | null;
   reviewNeeded: boolean;
+  usedModel: string;
 }
 
 const RESPONSE_SCHEMA = {
@@ -64,13 +65,13 @@ TIPO: Rádio de Comunicação
 TIPO: Requisição de Materiais
 - Extraia o campo "object" a partir dos ITENS DA TABELA de materiais, não do cabeçalho.
 - Resuma semanticamente as categorias principais dos itens encontrados.
-- Exemplo esperado: "BATERIAS E ESTABILIZADOR"
+- Exemplo: se houver baterias e estabilizador na lista, retorne "BATERIAS E ESTABILIZADOR".
 - Não use o título do documento como objeto.`,
 
     "requisicao-servico": `
 TIPO: Requisição de Serviço
 - Extraia o campo "object" a partir da DESCRIÇÃO PRINCIPAL do serviço solicitado.
-- Use o detalhamento como complemento, não como fonte principal.
+- Use o detalhamento apenas como complemento.
 - Remova ruídos de OCR, datas, códigos numéricos e palavras contaminadas.
 - Exemplo esperado: "MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA"`,
 
@@ -111,7 +112,7 @@ ${pageBlocks}
 Extraia os campos conforme o schema JSON definido.`;
 }
 
-function validateResult(data: unknown): data is AiExtractionResult {
+function validateResult(data: unknown): data is Omit<AiExtractionResult, "usedModel"> {
   if (!data || typeof data !== "object") return false;
   const d = data as Record<string, unknown>;
   return (
@@ -126,6 +127,67 @@ function validateResult(data: unknown): data is AiExtractionResult {
   );
 }
 
+function getModels(): { primary: string; fallback: string } {
+  return {
+    primary: process.env["OPENAI_AI_PRIMARY_MODEL"] ?? "gpt-4o-mini",
+    fallback: process.env["OPENAI_AI_FALLBACK_MODEL"] ?? "gpt-4o-mini",
+  };
+}
+
+function isModelError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { status?: number; message?: string };
+  return (
+    e.status === 404 ||
+    e.status === 400 ||
+    (typeof e.message === "string" &&
+      (e.message.includes("model") || e.message.includes("does not exist")))
+  );
+}
+
+async function callModel(
+  client: OpenAI,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  signal: AbortSignal
+): Promise<Omit<AiExtractionResult, "usedModel">> {
+  const response = await client.responses.create(
+    {
+      model,
+      input: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "ai_extraction_result",
+          strict: true,
+          schema: RESPONSE_SCHEMA,
+        },
+      },
+    },
+    { signal }
+  );
+
+  const raw = response.output_text;
+  if (!raw) throw new Error("IA retornou resposta vazia.");
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`IA retornou JSON inválido: ${raw.slice(0, 200)}`);
+  }
+
+  if (!validateResult(parsed)) {
+    throw new Error("Resposta da IA não corresponde ao schema esperado.");
+  }
+
+  return parsed;
+}
+
 export function isAiSupportedType(docType: string): boolean {
   return AI_SUPPORTED_TYPES.has(docType);
 }
@@ -134,11 +196,10 @@ export async function extractWithAi(
   input: AiExtractionInput
 ): Promise<AiExtractionResult> {
   const apiKey = process.env["OPENAI_API_KEY"];
-  if (!apiKey) {
-    throw new Error("OPENAI_API_KEY não configurada.");
-  }
+  if (!apiKey) throw new Error("OPENAI_API_KEY não configurada.");
 
   const client = new OpenAI({ apiKey });
+  const { primary, fallback } = getModels();
 
   const systemPrompt = buildSystemPrompt(input.docType);
   const userPrompt = buildUserPrompt(input.docType, input.pages);
@@ -147,46 +208,25 @@ export async function extractWithAi(
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
 
   try {
-    logger.info({ docType: input.docType }, "Iniciando extração via IA");
-
-    const response = await client.responses.create(
-      {
-        model: "gpt-4o-mini",
-        input: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        text: {
-          format: {
-            type: "json_schema",
-            name: "ai_extraction_result",
-            strict: true,
-            schema: RESPONSE_SCHEMA,
-          },
-        },
-      },
-      { signal: controller.signal }
-    );
-
-    const raw = response.output_text;
-    if (!raw) {
-      throw new Error("IA retornou resposta vazia.");
-    }
-
-    let parsed: unknown;
+    /* Tenta com o modelo primário */
     try {
-      parsed = JSON.parse(raw);
-    } catch {
-      throw new Error(`IA retornou JSON inválido: ${raw.slice(0, 200)}`);
+      logger.info({ docType: input.docType, model: primary }, "Extração via IA — modelo primário");
+      const result = await callModel(client, primary, systemPrompt, userPrompt, controller.signal);
+      logger.info({ docType: input.docType, model: primary, reviewNeeded: result.reviewNeeded }, "IA concluída");
+      return { ...result, usedModel: primary };
+    } catch (primaryErr) {
+      /* Fallback apenas se o erro for de modelo (não de quota/auth/timeout) */
+      if (!isModelError(primaryErr)) throw primaryErr;
+
+      logger.warn(
+        { docType: input.docType, primaryModel: primary, fallbackModel: fallback, err: primaryErr },
+        "Modelo primário indisponível — usando fallback"
+      );
+
+      const result = await callModel(client, fallback, systemPrompt, userPrompt, controller.signal);
+      logger.info({ docType: input.docType, model: fallback, reviewNeeded: result.reviewNeeded }, "IA concluída (fallback)");
+      return { ...result, usedModel: fallback };
     }
-
-    if (!validateResult(parsed)) {
-      throw new Error("Resposta da IA não corresponde ao schema esperado.");
-    }
-
-    logger.info({ docType: input.docType, reviewNeeded: parsed.reviewNeeded }, "Extração via IA concluída");
-
-    return parsed;
   } finally {
     clearTimeout(timer);
   }

@@ -24,3 +24,9 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+OPENAI_AI_PRIMARY_MODEL = "gpt-4o-mini"
+OPENAI_AI_FALLBACK_MODEL = "gpt-4o-mini"

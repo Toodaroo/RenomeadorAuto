@@ -1,0 +1,88 @@
+Adicione uma camada de IA ao projeto atual sem quebrar nada.
+
+IMPORTANTE:
+- Não recomece o projeto.
+- Não refaça a UI.
+- Não remova o OCR atual.
+- Não altere autenticação, preview PDF, downloads ou modo manual.
+- Preserve o fluxo atual e adicione a IA só como reforço da extração automática.
+
+OBJETIVO:
+Usar OpenAI no backend para interpretar o OCR quando necessário.
+
+REGRAS:
+- parser local + OCR continuam sendo a primeira tentativa
+- só chamar IA quando:
+  1. o status local for REVISAR
+  2. faltar nome do colaborador
+  3. faltar objeto
+  4. faltar identificador importante
+- usar:
+  - gpt-5.4-nano como modelo principal
+  - gpt-5.4-mini como fallback
+- a IA não deve renomear arquivo
+- a IA deve apenas extrair campos estruturados
+
+BACKEND:
+- instalar a SDK oficial openai
+- usar OPENAI_API_KEY nas envs
+- criar um serviço aiExtractor.ts
+- criar rota POST /api/ai/extract
+- usar Responses API
+- usar Structured Outputs com JSON Schema estrito
+- tratar timeout e erro
+- não expor chave no frontend
+
+ENV:
+- OPENAI_API_KEY
+- OPENAI_AI_PRIMARY_MODEL=gpt-5.4-nano
+- OPENAI_AI_FALLBACK_MODEL=gpt-5.4-mini
+
+SCHEMA DE RESPOSTA:
+retornar somente JSON com:
+- docType
+- collaboratorName
+- pats
+- nelmacs
+- series
+- imeis
+- object
+- reviewNeeded
+- usedModel
+
+TIPOS INICIAIS:
+- radio
+- requisicao_materiais
+- requisicao_servico
+- devolucao
+
+REGRAS POR TIPO:
+1. radio
+- priorizar nome da página 2
+- usar o campo “Nome do usuário”
+- série vem da página 1
+
+2. requisicao_materiais
+- objeto deve vir da tabela de itens
+- se houver bateria + estabilizador, resumir como BATERIAS E ESTABILIZADOR
+
+3. requisicao_servico
+- objeto vem da descrição principal
+- limpar datas, códigos e OCR sujo
+- manter algo como MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA
+
+4. devolucao
+- nome vem do campo “Nome”
+- identificadores vêm do formulário/observações
+- nunca usar cabeçalho como nome
+
+INTEGRAÇÃO:
+- no auto preenchimento, chamar a rota /api/ai/extract apenas quando necessário
+- manter o formulário editável
+- mesclar o resultado da IA no formulário atual
+- se a IA ainda devolver algo incompleto, manter REVISAR
+
+IMPLEMENTAÇÃO:
+- mostre os arquivos criados/alterados
+- revise erros de build
+- não refatore por refatorar
