@@ -220,6 +220,28 @@ export function isAiSupportedType(docType: string): boolean {
   return AI_SUPPORTED_TYPES.has(docType);
 }
 
+/**
+ * Remove valores que são claramente rótulos de formulário, não valores reais.
+ * Ex: "TAG NUMBER -", "PATRIMÔNIO:", "SERIAL NUMBER -"
+ */
+function limparIdentificadores(valores: string[]): string[] {
+  const LABEL_WORDS = new Set([
+    "NUMBER", "NUMERO", "TAG", "PATRIMONIO", "PAT", "SERIE",
+    "SERIAL", "IMEI", "NELMAC", "FIELD", "CAMPO", "LABEL",
+  ]);
+
+  return valores.filter((v) => {
+    const trimmed = v.trim();
+    if (!trimmed || trimmed.endsWith("-") || trimmed.endsWith(":")) return false;
+    /* Se tem espaço E alguma palavra é um rótulo típico → provavelmente é label */
+    if (trimmed.includes(" ")) {
+      const words = trimmed.toUpperCase().split(/\s+/);
+      if (words.some((w) => LABEL_WORDS.has(w))) return false;
+    }
+    return true;
+  });
+}
+
 export async function extractWithAi(
   input: AiExtractionInput
 ): Promise<AiExtractionResult> {
@@ -241,8 +263,15 @@ export async function extractWithAi(
 
     /* Tenta com o modelo primário */
     try {
-      const result = await callModel(client, primary, systemPrompt, userPrompt, controller.signal, input.pageImages);
-      logger.info({ docType: input.docType, model: primary, reviewNeeded: result.reviewNeeded }, "IA concluída");
+      const raw = await callModel(client, primary, systemPrompt, userPrompt, controller.signal, input.pageImages);
+      const result = {
+        ...raw,
+        pats: limparIdentificadores(raw.pats),
+        nelmacs: limparIdentificadores(raw.nelmacs),
+        series: limparIdentificadores(raw.series),
+        imeis: limparIdentificadores(raw.imeis),
+      };
+      logger.info({ docType: input.docType, model: primary, reviewNeeded: result.reviewNeeded, result }, "IA concluída");
       return { ...result, usedModel: primary };
     } catch (primaryErr) {
       /* Fallback apenas se o erro for de modelo (não de quota/auth/timeout) */
@@ -253,9 +282,16 @@ export async function extractWithAi(
         "Modelo primário indisponível — usando fallback"
       );
 
-      const result = await callModel(client, fallback, systemPrompt, userPrompt, controller.signal, input.pageImages);
-      logger.info({ docType: input.docType, model: fallback, reviewNeeded: result.reviewNeeded }, "IA concluída (fallback)");
-      return { ...result, usedModel: fallback };
+      const rawFallback = await callModel(client, fallback, systemPrompt, userPrompt, controller.signal, input.pageImages);
+      const resultFallback = {
+        ...rawFallback,
+        pats: limparIdentificadores(rawFallback.pats),
+        nelmacs: limparIdentificadores(rawFallback.nelmacs),
+        series: limparIdentificadores(rawFallback.series),
+        imeis: limparIdentificadores(rawFallback.imeis),
+      };
+      logger.info({ docType: input.docType, model: fallback, reviewNeeded: resultFallback.reviewNeeded }, "IA concluída (fallback)");
+      return { ...resultFallback, usedModel: fallback };
     }
   } finally {
     clearTimeout(timer);

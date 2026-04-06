@@ -69,7 +69,8 @@ export async function autoPreencherArquivo(
         onProgresso("Preparando imagens para IA...", 89);
         let pageImages: string[] | undefined;
         try {
-          pageImages = await renderizarPaginasComoBase64(file, Math.min(paginas.length, 2));
+          /* Usa escala 1.5 para garantir legibilidade de tabelas e texto pequeno */
+          pageImages = await renderizarPaginasComoBase64(file, Math.min(paginas.length, 2), 1.5);
         } catch {
           pageImages = undefined;
         }
