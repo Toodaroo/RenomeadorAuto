@@ -105,8 +105,14 @@ export function precisaDeIa(
     case "radio":
       return !f["nome"] || (f["series"] as string[] | undefined)?.length === 0;
     case "requisicao-materiais":
-    case "requisicao-servico":
-      return !f["objeto"] || String(f["objeto"]).trim() === "";
+    case "requisicao-servico": {
+      const obj = String(f["objeto"] ?? "").trim();
+      if (!obj) return true;
+      // Objeto com uma única palavra provavelmente está incompleto (ex: "CABO", "BATERIA")
+      // A IA faz a sumarização semântica correta nesses casos
+      const palavras = obj.split(/\s+/).filter(Boolean);
+      return palavras.length === 1;
+    }
     case "devolucao":
       return (
         !f["nome"] ||
