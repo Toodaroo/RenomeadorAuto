@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 import type { ArquivoItem, DocumentType, FormularioData } from "@/types/document";
-import type { OcrStatus } from "@/types/ocr";
+import type { OcrStatus, OcrProgressoCallback } from "@/types/ocr";
 import { autoPreencherArquivo } from "@/lib/autoPreencher";
 
 function gerarId(): string {
@@ -114,18 +114,17 @@ export function useArquivos() {
         ocrMotivo: undefined,
       });
 
-      const resultado = await autoPreencherArquivo(
-        item.arquivo,
-        (etapa, porcentagem) => {
-          setArquivos((prev) =>
-            prev.map((a) =>
-              a.id === id
-                ? { ...a, ocrProgresso: { etapa, porcentagem } }
-                : a
-            )
-          );
-        }
-      );
+      const onProgresso: OcrProgressoCallback = (etapa, porcentagem) => {
+        setArquivos((prev) =>
+          prev.map((a) =>
+            a.id === id
+              ? { ...a, ocrProgresso: { etapa, porcentagem } }
+              : a
+          )
+        );
+      };
+
+      const resultado = await autoPreencherArquivo(item.arquivo, onProgresso);
 
       const novoStatus: OcrStatus = resultado.status;
 

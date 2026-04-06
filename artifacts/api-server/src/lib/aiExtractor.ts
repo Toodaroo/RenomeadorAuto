@@ -1,0 +1,193 @@
+import OpenAI from "openai";
+import { logger } from "./logger";
+
+const AI_TIMEOUT_MS = 30_000;
+
+const AI_SUPPORTED_TYPES = new Set([
+  "radio",
+  "requisicao-materiais",
+  "requisicao-servico",
+  "devolucao",
+]);
+
+export interface AiExtractionInput {
+  docType: string;
+  pages: string[];
+}
+
+export interface AiExtractionResult {
+  docType: string;
+  collaboratorName: string | null;
+  pats: string[];
+  nelmacs: string[];
+  series: string[];
+  imeis: string[];
+  object: string | null;
+  reviewNeeded: boolean;
+}
+
+const RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    docType: { type: "string" },
+    collaboratorName: { type: ["string", "null"] },
+    pats: { type: "array", items: { type: "string" } },
+    nelmacs: { type: "array", items: { type: "string" } },
+    series: { type: "array", items: { type: "string" } },
+    imeis: { type: "array", items: { type: "string" } },
+    object: { type: ["string", "null"] },
+    reviewNeeded: { type: "boolean" },
+  },
+  required: [
+    "docType",
+    "collaboratorName",
+    "pats",
+    "nelmacs",
+    "series",
+    "imeis",
+    "object",
+    "reviewNeeded",
+  ],
+  additionalProperties: false,
+};
+
+function buildSystemPrompt(docType: string): string {
+  const typeInstructions: Record<string, string> = {
+    radio: `
+TIPO: Rádio de Comunicação
+- A PÁGINA 1 contém o número de série do rádio. Extraia o campo "series".
+- A PÁGINA 2 contém o nome do colaborador. Procure especificamente pelo rótulo "Nome do usuário:" ou "Nome:".
+- NUNCA use o cabeçalho, assinatura, rodapé ou campo de observações como nome do colaborador.
+- O nome deve ser completo, em maiúsculas, sem cargos ou títulos.`,
+
+    "requisicao-materiais": `
+TIPO: Requisição de Materiais
+- Extraia o campo "object" a partir dos ITENS DA TABELA de materiais, não do cabeçalho.
+- Resuma semanticamente as categorias principais dos itens encontrados.
+- Exemplo esperado: "BATERIAS E ESTABILIZADOR"
+- Não use o título do documento como objeto.`,
+
+    "requisicao-servico": `
+TIPO: Requisição de Serviço
+- Extraia o campo "object" a partir da DESCRIÇÃO PRINCIPAL do serviço solicitado.
+- Use o detalhamento como complemento, não como fonte principal.
+- Remova ruídos de OCR, datas, códigos numéricos e palavras contaminadas.
+- Exemplo esperado: "MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA"`,
+
+    devolucao: `
+TIPO: Termo de Devolução
+- O nome do colaborador deve vir do campo rotulado "Nome" no formulário.
+- NUNCA use o cabeçalho do documento como nome.
+- Extraia identificadores (PATs, séries, IMEIs) do conteúdo do formulário e observações.`,
+  };
+
+  const typeRule = typeInstructions[docType] ?? `TIPO: ${docType}`;
+
+  return `Você é um extrator de campos estruturados para documentos de TI corporativa.
+
+REGRAS GERAIS:
+- Não invente valores. Se não encontrar, retorne null ou array vazio.
+- Ignore cabeçalho institucional, rodapé, assinatura e carimbo como fontes de nome.
+- Priorize campos com rótulos explícitos no formulário.
+- Se houver dúvida sobre um campo obrigatório, retorne null e defina reviewNeeded=true.
+- Retorne SOMENTE o JSON no schema definido. Nenhum texto extra.
+- Todos os textos extraídos devem estar em MAIÚSCULAS e sem acentos.
+- Não renomeie o arquivo. Apenas extraia os campos.
+
+${typeRule}`;
+}
+
+function buildUserPrompt(docType: string, pages: string[]): string {
+  const pageBlocks = pages
+    .map((text, i) => `=== PÁGINA ${i + 1} ===\n${text}`)
+    .join("\n\n");
+
+  return `Documento do tipo: ${docType}
+
+Texto extraído via OCR por página:
+
+${pageBlocks}
+
+Extraia os campos conforme o schema JSON definido.`;
+}
+
+function validateResult(data: unknown): data is AiExtractionResult {
+  if (!data || typeof data !== "object") return false;
+  const d = data as Record<string, unknown>;
+  return (
+    typeof d["docType"] === "string" &&
+    (d["collaboratorName"] === null || typeof d["collaboratorName"] === "string") &&
+    Array.isArray(d["pats"]) &&
+    Array.isArray(d["nelmacs"]) &&
+    Array.isArray(d["series"]) &&
+    Array.isArray(d["imeis"]) &&
+    (d["object"] === null || typeof d["object"] === "string") &&
+    typeof d["reviewNeeded"] === "boolean"
+  );
+}
+
+export function isAiSupportedType(docType: string): boolean {
+  return AI_SUPPORTED_TYPES.has(docType);
+}
+
+export async function extractWithAi(
+  input: AiExtractionInput
+): Promise<AiExtractionResult> {
+  const apiKey = process.env["OPENAI_API_KEY"];
+  if (!apiKey) {
+    throw new Error("OPENAI_API_KEY não configurada.");
+  }
+
+  const client = new OpenAI({ apiKey });
+
+  const systemPrompt = buildSystemPrompt(input.docType);
+  const userPrompt = buildUserPrompt(input.docType, input.pages);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+
+  try {
+    logger.info({ docType: input.docType }, "Iniciando extração via IA");
+
+    const response = await client.responses.create(
+      {
+        model: "gpt-4o-mini",
+        input: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        text: {
+          format: {
+            type: "json_schema",
+            name: "ai_extraction_result",
+            strict: true,
+            schema: RESPONSE_SCHEMA,
+          },
+        },
+      },
+      { signal: controller.signal }
+    );
+
+    const raw = response.output_text;
+    if (!raw) {
+      throw new Error("IA retornou resposta vazia.");
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error(`IA retornou JSON inválido: ${raw.slice(0, 200)}`);
+    }
+
+    if (!validateResult(parsed)) {
+      throw new Error("Resposta da IA não corresponde ao schema esperado.");
+    }
+
+    logger.info({ docType: input.docType, reviewNeeded: parsed.reviewNeeded }, "Extração via IA concluída");
+
+    return parsed;
+  } finally {
+    clearTimeout(timer);
+  }
+}

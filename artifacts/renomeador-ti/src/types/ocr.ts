@@ -20,3 +20,5 @@ export interface OcrResultado {
   confianca: number;
   motivo?: string;
 }
+
+export type OcrProgressoCallback = (etapa: string, porcentagem: number) => void;

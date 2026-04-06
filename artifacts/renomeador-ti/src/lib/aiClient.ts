@@ -1,0 +1,118 @@
+import type { DocumentType, FormularioData, Identificador } from "@/types/document";
+
+export interface AiExtractionResult {
+  docType: string;
+  collaboratorName: string | null;
+  pats: string[];
+  nelmacs: string[];
+  series: string[];
+  imeis: string[];
+  object: string | null;
+  reviewNeeded: boolean;
+}
+
+const AI_SUPPORTED_TYPES: DocumentType[] = [
+  "radio",
+  "requisicao-materiais",
+  "requisicao-servico",
+  "devolucao",
+];
+
+export function isAiSupportedType(tipo: DocumentType | ""): tipo is DocumentType {
+  return AI_SUPPORTED_TYPES.includes(tipo as DocumentType);
+}
+
+export async function chamarIaExtract(
+  docType: DocumentType,
+  pages: string[]
+): Promise<AiExtractionResult> {
+  const res = await fetch("/api/ai/extract", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ docType, pages }),
+  });
+
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(body.message ?? `Erro HTTP ${res.status} na IA.`);
+  }
+
+  const json = (await res.json()) as { ok: boolean; data?: AiExtractionResult; message?: string };
+
+  if (!json.ok || !json.data) {
+    throw new Error(json.message ?? "IA retornou resposta inválida.");
+  }
+
+  return json.data;
+}
+
+export function aiResultToFormulario(
+  tipo: DocumentType,
+  ai: AiExtractionResult
+): Partial<FormularioData> {
+  switch (tipo) {
+    case "radio":
+      return {
+        tipo: "radio",
+        nome: ai.collaboratorName ?? "",
+        series: ai.series,
+      };
+
+    case "requisicao-materiais":
+      return {
+        tipo: "requisicao-materiais",
+        objeto: ai.object ?? "",
+      };
+
+    case "requisicao-servico":
+      return {
+        tipo: "requisicao-servico",
+        objeto: ai.object ?? "",
+      };
+
+    case "devolucao": {
+      const identificadores: Identificador[] = [
+        ...ai.pats.map((v) => ({ id: crypto.randomUUID(), tipo: "PAT" as const, valor: v })),
+        ...ai.nelmacs.map((v) => ({ id: crypto.randomUUID(), tipo: "NELMAC" as const, valor: v })),
+        ...ai.series.map((v) => ({ id: crypto.randomUUID(), tipo: "SÉRIE" as const, valor: v })),
+        ...ai.imeis.map((v) => ({ id: crypto.randomUUID(), tipo: "IMEI" as const, valor: v })),
+      ];
+      return {
+        tipo: "devolucao",
+        nome: ai.collaboratorName ?? "",
+        identificadores,
+      };
+    }
+
+    default:
+      return {};
+  }
+}
+
+export function precisaDeIa(
+  tipo: DocumentType,
+  formulario: Partial<FormularioData>,
+  status: string
+): boolean {
+  if (!isAiSupportedType(tipo)) return false;
+  if (status === "revisar") return true;
+
+  const f = formulario as Record<string, unknown>;
+
+  switch (tipo) {
+    case "radio":
+      return !f["nome"] || (f["series"] as string[] | undefined)?.length === 0;
+    case "requisicao-materiais":
+    case "requisicao-servico":
+      return !f["objeto"] || String(f["objeto"]).trim() === "";
+    case "devolucao":
+      return (
+        !f["nome"] ||
+        !f["identificadores"] ||
+        (f["identificadores"] as Identificador[]).length === 0
+      );
+    default:
+      return false;
+  }
+}
