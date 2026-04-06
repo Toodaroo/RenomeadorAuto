@@ -175,10 +175,10 @@ export async function obterTextosPorPagina(
 export async function renderizarPaginaComoBase64(
   file: File,
   numeroPagina = 1,
-  escala = 1.2
+  escala = 0.8
 ): Promise<string> {
   const canvas = await renderizarPaginaPdf(file, numeroPagina, escala);
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.70);
   return dataUrl.split(",")[1] ?? "";
 }
 
@@ -188,7 +188,7 @@ export async function renderizarPaginaComoBase64(
 export async function renderizarPaginasComoBase64(
   file: File,
   numPaginas: number,
-  escala = 1.2
+  escala = 0.8
 ): Promise<string[]> {
   const imagens: string[] = [];
   for (let i = 1; i <= numPaginas; i++) {
