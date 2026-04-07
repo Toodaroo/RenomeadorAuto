@@ -228,11 +228,20 @@ function mergeFormularios(
 
   /* Para devolucao: identificadores normalizados pela IA têm prioridade.
      Após normalização determinística, o resultado da IA é mais confiável
-     que o parser local (que não sabe distinguir PAT de SÉRIE). */
+     que o parser local (que não sabe distinguir PAT de SÉRIE).
+     Exceção: LINHA — se a IA não capturou mas o extrator local capturou, preserva. */
   if (tipo === "devolucao") {
-    const aiIds = ai["identificadores"] as unknown[] | undefined;
-    if (aiIds && aiIds.length > 0) {
-      merged["identificadores"] = aiIds;
+    type Id = { id: string; tipo: string; valor: string };
+    const aiIds = (ai["identificadores"] ?? []) as Id[];
+    const localIds = (local["identificadores"] ?? []) as Id[];
+    if (aiIds.length > 0) {
+      const aiLinhas = new Set(
+        aiIds.filter((i) => i.tipo === "LINHA").map((i) => i.valor)
+      );
+      const linhasLocaisExtras = localIds.filter(
+        (i) => i.tipo === "LINHA" && !aiLinhas.has(i.valor)
+      );
+      merged["identificadores"] = [...aiIds, ...linhasLocaisExtras];
     }
   }
 

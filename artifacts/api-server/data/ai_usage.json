@@ -1,0 +1,56 @@
+[
+  {
+    "ts": "2026-04-07T14:12:29.550Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2201,
+    "outputTokens": 75,
+    "estimatedCostUsd": 0.0002501,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:12:40.191Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2139,
+    "outputTokens": 87,
+    "estimatedCostUsd": 0.00024870000000000003,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:14:43.728Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2220,
+    "outputTokens": 125,
+    "estimatedCostUsd": 0.000272,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:14:52.087Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2201,
+    "outputTokens": 80,
+    "estimatedCostUsd": 0.0002521,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:15:01.029Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2225,
+    "outputTokens": 143,
+    "estimatedCostUsd": 0.00027969999999999997,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:15:08.552Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2136,
+    "outputTokens": 72,
+    "estimatedCostUsd": 0.00024240000000000004,
+    "status": "ok"
+  }
+]
