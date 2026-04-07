@@ -322,5 +322,32 @@
     "outputTokens": 64,
     "estimatedCostUsd": 0.0004940000000000001,
     "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T15:49:33.084Z",
+    "docType": "contas-claro",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 5541,
+    "outputTokens": 61,
+    "estimatedCostUsd": 0.0005785,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T15:49:44.652Z",
+    "docType": "contas-claro",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 4808,
+    "outputTokens": 61,
+    "estimatedCostUsd": 0.0005052,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T15:49:55.489Z",
+    "docType": "contas-claro",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 4828,
+    "outputTokens": 62,
+    "estimatedCostUsd": 0.0005076,
+    "status": "ok"
   }
 ]
