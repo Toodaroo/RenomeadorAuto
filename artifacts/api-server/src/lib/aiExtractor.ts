@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { logger } from "./logger";
+import { getExamples, type ApprovedExample } from "./examplesStore";
 
 const AI_TIMEOUT_MS = 30_000;
 
@@ -60,7 +61,20 @@ const RESPONSE_SCHEMA = {
   additionalProperties: false,
 };
 
-function buildSystemPrompt(docType: string): string {
+function buildFewShotSection(examples: ApprovedExample[]): string {
+  if (examples.length === 0) return "";
+  const blocks = examples.map((ex, i) => {
+    const fieldLines = Object.entries(ex.fields)
+      .filter(([, v]) => v !== null && v !== undefined && v !== "")
+      .map(([k, v]) => `  ${k}: ${String(v)}`)
+      .join("\n");
+    const snippet = ex.ocrSnippet ? `OCR: ${ex.ocrSnippet.slice(0, 300)}\n` : "";
+    return `--- Exemplo ${i + 1} (aprovado) ---\n${snippet}Campos aceitos:\n${fieldLines}\nNome gerado: ${ex.nomeFinal}`;
+  });
+  return `\nEXEMPLOS DE EXTRAÇÕES ANTERIORES APROVADAS PELO USUÁRIO (use como referência de qualidade):\n${blocks.join("\n\n")}\n`;
+}
+
+function buildSystemPrompt(docType: string, examples: ApprovedExample[] = []): string {
   const typeInstructions: Record<string, string> = {
     radio: `
 TIPO: Rádio de Comunicação
@@ -163,6 +177,7 @@ TIPO: Termo de Devolução
   };
 
   const typeRule = typeInstructions[docType] ?? `TIPO: ${docType}`;
+  const fewShot = buildFewShotSection(examples);
 
   return `Você é um extrator de campos estruturados para documentos de TI corporativa.
 
@@ -175,7 +190,7 @@ REGRAS GERAIS:
 - Todos os textos extraídos devem estar em MAIÚSCULAS e sem acentos.
 - Não renomeie o arquivo. Apenas extraia os campos.
 
-${typeRule}`;
+${typeRule}${fewShot}`;
 }
 
 function buildUserPrompt(docType: string, pages: string[]): string {
@@ -323,7 +338,8 @@ export async function extractWithAi(
   const client = new OpenAI({ apiKey });
   const { primary, fallback } = getModels();
 
-  const systemPrompt = buildSystemPrompt(input.docType);
+  const examples = getExamples(input.docType, 3);
+  const systemPrompt = buildSystemPrompt(input.docType, examples);
   const userPrompt = buildUserPrompt(input.docType, input.pages);
 
   const controller = new AbortController();

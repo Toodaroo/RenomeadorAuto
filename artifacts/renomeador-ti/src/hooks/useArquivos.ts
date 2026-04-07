@@ -148,6 +148,7 @@ export function useArquivos() {
               Object.keys(resultado.formularioSugerido).length > 0
                 ? resultado.formularioSugerido
                 : a.formulario,
+            textoExtraido: resultado.textoExtraido ?? a.textoExtraido,
           };
         })
       );

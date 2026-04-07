@@ -316,6 +316,19 @@ export function CardArquivo({
                 onClick={() => {
                   if (resultado.valido) {
                     baixarArquivoRenomeado(arquivo.arquivo, resultado.nome);
+                    // Salvar exemplo aprovado — fire-and-forget, sem bloquear o download
+                    if (arquivo.tipoDocumental) {
+                      fetch("/api/examples/save", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          docType: arquivo.tipoDocumental,
+                          ocrSnippet: arquivo.textoExtraido?.slice(0, 600) ?? "",
+                          fields: arquivo.formulario,
+                          nomeFinal: resultado.nome,
+                        }),
+                      }).catch(() => { /* ignora falha silenciosamente */ });
+                    }
                   }
                 }}
                 disabled={!resultado.valido}

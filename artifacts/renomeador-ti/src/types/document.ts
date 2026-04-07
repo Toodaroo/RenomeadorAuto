@@ -135,4 +135,5 @@ export interface ArquivoItem {
   ocrStatus: OcrStatus;
   ocrProgresso: OcrProgresso;
   ocrMotivo?: string;
+  textoExtraido?: string;
 }
