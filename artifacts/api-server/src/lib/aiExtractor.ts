@@ -9,6 +9,11 @@ const AI_SUPPORTED_TYPES = new Set([
   "requisicao-servico",
   "devolucao",
   "nelmac",
+  "desktop",
+  "notebook",
+  "monitor",
+  "celular",
+  "contas-claro",
 ]);
 
 export interface AiExtractionInput {
@@ -79,6 +84,46 @@ TIPO: Requisição de Serviço
 - Corrija erros de OCR óbvios (ex: "MOTAROTA" → "MOTOROLA", "COMUNICACAO" → "COMUNICACAO").
 - Se não conseguir identificar, retorne object=null (NUNCA use "NAO IDENTIFICADO").
 - Exemplo esperado: "MANUTENCAO DE RADIO DE COMUNICACAO MOTOROLA"`,
+
+    desktop: `
+TIPO: Termo de Responsabilidade de Desktop
+- Extraia o nome do colaborador do campo rotulado "Nome", "Nome do Colaborador" ou "Responsável".
+- NUNCA use o cabeçalho, rodapé, assinatura ou cargo como nome.
+- Extraia os números de PAT/Patrimônio do equipamento — geralmente precedidos de "PAT", "PATRIMÔNIO" ou "N° PAT".
+  Coloque apenas o número no array "pats" (ex: "12345", "6789").
+- Se não encontrar o nome, retorne collaboratorName=null e reviewNeeded=true.`,
+
+    notebook: `
+TIPO: Termo de Responsabilidade de Notebook
+- Extraia o nome do colaborador do campo rotulado "Nome", "Nome do Colaborador" ou "Responsável".
+- NUNCA use o cabeçalho, rodapé, assinatura ou cargo como nome.
+- Extraia os números de PAT/Patrimônio do equipamento — geralmente precedidos de "PAT", "PATRIMÔNIO" ou "N° PAT".
+  Coloque apenas o número no array "pats" (ex: "12345", "6789").
+- Se não encontrar o nome, retorne collaboratorName=null e reviewNeeded=true.`,
+
+    monitor: `
+TIPO: Termo de Responsabilidade de Monitor
+- Extraia o nome do colaborador do campo rotulado "Nome", "Nome do Colaborador" ou "Responsável".
+- NUNCA use o cabeçalho, rodapé, assinatura ou cargo como nome.
+- Extraia os números de PAT/Patrimônio do monitor — geralmente precedidos de "PAT", "PATRIMÔNIO" ou "N° PAT".
+  Coloque apenas o número no array "pats" (ex: "12345", "6789").
+- Se não encontrar o nome, retorne collaboratorName=null e reviewNeeded=true.`,
+
+    celular: `
+TIPO: Termo de Responsabilidade de Celular / Linha Telefônica
+- Extraia o nome do colaborador do campo rotulado "Nome", "Nome do Colaborador", "Usuário" ou similar.
+- NUNCA use o cabeçalho, rodapé, assinatura ou cargo como nome.
+- O nome deve ser completo, em maiúsculas, sem títulos ou cargos.
+- Se não encontrar o nome, retorne collaboratorName=null e reviewNeeded=true.`,
+
+    "contas-claro": `
+TIPO: Fatura / Conta da Claro
+- Extraia a competência (mês e ano de referência da fatura) e coloque em "object".
+  Formato esperado: "MMMAAAA" sem separador, ex: "JAN2025", "FEV2025", "MAR2025".
+  Se encontrar formato numérico (ex: "01/2025"), converta para "JAN2025".
+- Extraia o código da conta/cliente Claro (geralmente chamado de "Código", "Cód. Cliente" ou "Conta") e coloque em "pats" como único elemento.
+  Coloque apenas o número, sem traços ou espaços.
+- Se não encontrar a competência, retorne object=null e reviewNeeded=true.`,
 
     nelmac: `
 TIPO: Termo de Responsabilidade / NELMAC

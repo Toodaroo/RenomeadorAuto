@@ -206,7 +206,7 @@ function mergeFormularios(
     "NAO IDENTIFICADO", "NAO ENCONTRADO", "DESCONHECIDO",
     "N/A", "NA", "NULL", "NONE", "INDEFINIDO",
   ]);
-  const camposTexto = ["nome", "objeto", "termo"];
+  const camposTexto = ["nome", "objeto", "termo", "competencia", "codigo"];
   for (const campo of camposTexto) {
     const aiVal = String(ai[campo] ?? "").trim().toUpperCase();
     if (aiVal !== "" && !VALORES_NULOS.has(aiVal)) {

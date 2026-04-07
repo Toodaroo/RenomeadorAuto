@@ -222,6 +222,23 @@ export function normalizeAiExtraction(
       return aiResult;
     }
 
+    case "desktop":
+    case "notebook":
+    case "monitor":
+    case "celular": {
+      /* Fallback local se a IA não preencheu o nome — mesmos rótulos dos demais termos */
+      const nome = aiResult.collaboratorName?.trim();
+      if (!nome) {
+        const nomeLocal = extrairNomeRadioLocal(pages);
+        if (nomeLocal) return { ...aiResult, collaboratorName: nomeLocal };
+      }
+      return aiResult;
+    }
+
+    case "contas-claro":
+      /* OCR local já é confiável para faturas digitais; IA pode confirmar/corrigir */
+      return aiResult;
+
     case "nelmac": {
       /* Fallback local para o nome do colaborador (mesmos rótulos do rádio) */
       const nome = aiResult.collaboratorName?.trim();

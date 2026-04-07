@@ -18,6 +18,11 @@ const AI_SUPPORTED_TYPES: DocumentType[] = [
   "requisicao-servico",
   "devolucao",
   "nelmac",
+  "desktop",
+  "notebook",
+  "monitor",
+  "celular",
+  "contas-claro",
 ];
 
 export function isAiSupportedType(tipo: DocumentType | ""): tipo is DocumentType {
@@ -93,6 +98,40 @@ export function aiResultToFormulario(
         tipo: "nelmac",
         nome: ai.collaboratorName ?? "",
         nelmacs: ai.nelmacs,
+      };
+
+    case "desktop":
+      return {
+        tipo: "desktop",
+        nome: ai.collaboratorName ?? "",
+        pats: ai.pats,
+      };
+
+    case "notebook":
+      return {
+        tipo: "notebook",
+        nome: ai.collaboratorName ?? "",
+        pats: ai.pats,
+      };
+
+    case "monitor":
+      return {
+        tipo: "monitor",
+        nome: ai.collaboratorName ?? "",
+        pats: ai.pats,
+      };
+
+    case "celular":
+      return {
+        tipo: "celular",
+        nome: ai.collaboratorName ?? "",
+      };
+
+    case "contas-claro":
+      return {
+        tipo: "contas-claro",
+        competencia: ai.object ?? "",
+        codigo: ai.pats[0] ?? "",
       };
 
     default:
