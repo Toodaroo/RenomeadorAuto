@@ -384,6 +384,17 @@ function scoreClaroPage(pagina: string): number {
 }
 
 function extrairCompetenciaDeTexto(t: string, textoOriginal: string): string {
+  /* 1ª: Prioridade máxima — campo Vencimento (DD/MM/YYYY) */
+  const reVenc =
+    /VENCIMENTO\s*[:\-]?\s*(\d{1,2})\s*[/\-]\s*(\d{1,2})\s*[/\-]\s*(20\d{2})/i;
+  const mVenc = reVenc.exec(t);
+  if (mVenc) {
+    const mm = mVenc[2]!.padStart(2, "0");
+    const yyyy = mVenc[3]!;
+    if (parseInt(mm) >= 1 && parseInt(mm) <= 12) return `${mm}${yyyy}`;
+  }
+
+  /* 2ª: Fallback — Mês Referência por extenso */
   const reMes =
     /\b(JANEIRO|FEVEREIRO|MARCO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b\s*[/\-DE\s]+\s*(20\d{2})/i;
 
@@ -402,6 +413,7 @@ function extrairCompetenciaDeTexto(t: string, textoOriginal: string): string {
     if (num) return `${num}${m[2]!}`;
   }
 
+  /* 3ª: Fallback numérico MM/YYYY */
   const m2 = /\b(0[1-9]|1[0-2])\s*[/\-]\s*(20\d{2})\b/.exec(t);
   if (m2) return `${m2[1]!}${m2[2]!}`;
 

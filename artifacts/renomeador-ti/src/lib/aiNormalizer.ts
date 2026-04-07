@@ -295,16 +295,29 @@ const CLARO_MONTH_MAP: Record<string, string> = {
 };
 
 export function normalizeClaroMonth(raw: string): string {
-  const v = raw.trim().toUpperCase().replace(/[\s\-/]/g, "");
+  const trimmed = raw.trim().toUpperCase();
 
+  /* Formato DD/MM/YYYY (ex: "25/03/2026") — extrair mês e ano */
+  const ddmmyyyy = trimmed.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](20\d{2})$/);
+  if (ddmmyyyy) {
+    const mm = ddmmyyyy[2]!.padStart(2, "0");
+    const yyyy = ddmmyyyy[3]!;
+    if (parseInt(mm) >= 1 && parseInt(mm) <= 12) return `${mm}${yyyy}`;
+  }
+
+  const v = trimmed.replace(/[\s\-/]/g, "");
+
+  /* Já no formato correto MMYYYY */
   if (/^\d{6}$/.test(v)) return v;
 
+  /* Formato numérico MMYYYY sem separador (ex: "032026") */
   if (/^\d{1,2}\d{4}$/.test(v)) {
     const mm = v.slice(0, v.length - 4).padStart(2, "0");
     const yyyy = v.slice(-4);
     if (parseInt(mm) >= 1 && parseInt(mm) <= 12) return `${mm}${yyyy}`;
   }
 
+  /* Formato com nome do mês: "MAR2026", "MARCO2026", "FEV2026", "FE2026" */
   const yearMatch = v.match(/(\d{4})$/);
   if (!yearMatch) return "";
   const yyyy = yearMatch[1]!;

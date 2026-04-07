@@ -149,12 +149,15 @@ TIPO: Nota Fiscal Eletrônica (NFE / DANFE)
 
     "contas-claro": `
 TIPO: Fatura / Conta da Claro
-- Extraia a competência (mês e ano de referência da fatura) e coloque em "object".
-  Formato esperado: "MMMAAAA" sem separador, ex: "JAN2025", "FEV2025", "MAR2025".
-  Se encontrar formato numérico (ex: "01/2025"), converta para "JAN2025".
-- Extraia o código da conta/cliente Claro (geralmente chamado de "Código", "Cód. Cliente" ou "Conta") e coloque em "pats" como único elemento.
-  Coloque apenas o número, sem traços ou espaços.
-- Se não encontrar a competência, retorne object=null e reviewNeeded=true.`,
+- Extraia a data de VENCIMENTO da fatura (campo "Vencimento") e coloque em "object".
+  Formato obrigatório: "MMYYYY" (mês e ano do vencimento, sem separador, 6 dígitos).
+  Ex: Vencimento 25/03/2026 → "032026". Vencimento 25/01/2026 → "012026".
+  Se o vencimento for DD/MM/YYYY, use apenas o mês (MM) e o ano (YYYY).
+  NÃO use o campo "Mês Referência" — use SOMENTE o Vencimento.
+- Extraia o código da conta/cliente Claro (campo "Código", "Código NET" ou "Conta") e coloque em "pats" como único elemento.
+  Remova o prefixo "003/" se existir. Ex: "003/406077330" → "406077330".
+  Coloque apenas o número final, sem traços, barras ou espaços.
+- Se não encontrar o vencimento, retorne object=null e reviewNeeded=true.`,
 
     nelmac: `
 TIPO: Termo de Responsabilidade / NELMAC
