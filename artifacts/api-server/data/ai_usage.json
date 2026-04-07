@@ -304,5 +304,23 @@
     "outputTokens": 64,
     "estimatedCostUsd": 0.0004940000000000001,
     "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T15:42:33.464Z",
+    "docType": "contas-claro",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 4684,
+    "outputTokens": 64,
+    "estimatedCostUsd": 0.0004940000000000001,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T15:43:08.931Z",
+    "docType": "contas-claro",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 4684,
+    "outputTokens": 64,
+    "estimatedCostUsd": 0.0004940000000000001,
+    "status": "ok"
   }
 ]

@@ -383,8 +383,17 @@ function scoreClaroPage(pagina: string): number {
   return score;
 }
 
+/** Extrai MMYYYY do primeiro DD/MM/YYYY encontrado numa string. */
+function parseDDMMYYYY(linha: string): string {
+  const m = /\b(\d{1,2})\s*[/\-]\s*(\d{1,2})\s*[/\-]\s*(20\d{2})\b/.exec(linha);
+  if (!m) return "";
+  const mm = m[2]!.padStart(2, "0");
+  const yyyy = m[3]!;
+  return parseInt(mm) >= 1 && parseInt(mm) <= 12 ? `${mm}${yyyy}` : "";
+}
+
 function extrairCompetenciaDeTexto(t: string, textoOriginal: string): string {
-  /* 1ª: Prioridade máxima — campo Vencimento (DD/MM/YYYY) */
+  /* 1ª: Prioridade máxima — "Vencimento: DD/MM/YYYY" na mesma linha */
   const reVenc =
     /VENCIMENTO\s*[:\-]?\s*(\d{1,2})\s*[/\-]\s*(\d{1,2})\s*[/\-]\s*(20\d{2})/i;
   const mVenc = reVenc.exec(t);
@@ -392,6 +401,13 @@ function extrairCompetenciaDeTexto(t: string, textoOriginal: string): string {
     const mm = mVenc[2]!.padStart(2, "0");
     const yyyy = mVenc[3]!;
     if (parseInt(mm) >= 1 && parseInt(mm) <= 12) return `${mm}${yyyy}`;
+  }
+
+  /* 1b: "Vencimento" como cabeçalho de coluna — data na linha seguinte */
+  const lsVenc = linhasAposLabel(textoOriginal, /VENCIMENTO/, 2);
+  for (const l of lsVenc) {
+    const res = parseDDMMYYYY(norm(l));
+    if (res) return res;
   }
 
   /* 2ª: Fallback — Mês Referência por extenso */
