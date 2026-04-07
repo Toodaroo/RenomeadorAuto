@@ -10,7 +10,8 @@ export type DocumentType =
   | "devolucao"
   | "requisicao-materiais"
   | "requisicao-servico"
-  | "contas-claro";
+  | "contas-claro"
+  | "nfe";
 
 export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   desktop: "Desktop",
@@ -23,6 +24,7 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   "requisicao-materiais": "Requisição de Materiais",
   "requisicao-servico": "Requisição de Serviço / Locações",
   "contas-claro": "Contas da Claro",
+  nfe: "NFE",
 };
 
 export const DOCUMENT_TYPES: DocumentType[] = [
@@ -36,6 +38,7 @@ export const DOCUMENT_TYPES: DocumentType[] = [
   "requisicao-materiais",
   "requisicao-servico",
   "contas-claro",
+  "nfe",
 ];
 
 export const NELMAC_TERMO_OPTIONS = [
@@ -44,7 +47,7 @@ export const NELMAC_TERMO_OPTIONS = [
   "TERMO DE TRANSFERÊNCIA",
 ];
 
-export type IdentificadorTipo = "PAT" | "NELMAC" | "SÉRIE" | "IMEI";
+export type IdentificadorTipo = "PAT" | "NELMAC" | "SÉRIE" | "IMEI" | "LINHA";
 
 export interface Identificador {
   id: string;
@@ -81,6 +84,7 @@ export interface FormularioNelmac {
 
 export interface FormularioCelular {
   nome: string;
+  linha?: string;
 }
 
 export interface FormularioDevolucao {
@@ -101,6 +105,11 @@ export interface FormularioContasClaro {
   codigo: string;
 }
 
+export interface FormularioNfe {
+  numero: string;
+  objeto: string;
+}
+
 export type FormularioData =
   | ({ tipo: "desktop" } & FormularioDesktop)
   | ({ tipo: "notebook" } & FormularioNotebook)
@@ -111,7 +120,8 @@ export type FormularioData =
   | ({ tipo: "devolucao" } & FormularioDevolucao)
   | ({ tipo: "requisicao-materiais" } & FormularioRequisicaoMateriais)
   | ({ tipo: "requisicao-servico" } & FormularioRequisicaoServico)
-  | ({ tipo: "contas-claro" } & FormularioContasClaro);
+  | ({ tipo: "contas-claro" } & FormularioContasClaro)
+  | ({ tipo: "nfe" } & FormularioNfe);
 
 export interface ArquivoItem {
   id: string;

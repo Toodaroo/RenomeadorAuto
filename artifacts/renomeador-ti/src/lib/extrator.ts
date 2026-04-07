@@ -404,6 +404,157 @@ export function extractClaroFields(texto: string): {
 }
 
 /* ═══════════════════════════════════════════════
+   NFE — Nota Fiscal Eletrônica
+   ═══════════════════════════════════════════════ */
+
+/** Remove zeros à esquerda mas preserva ao menos 1 dígito. */
+function stripLeadingZeros(s: string): string {
+  return s.replace(/^0+(\d)/, "$1");
+}
+
+export function extractInvoiceNumber(texto: string): string {
+  const t = norm(texto);
+  const patterns: RegExp[] = [
+    /N[°º\.]\s*N[°º]?\s*0*(\d{1,12})/,                             // N° Nº 006349
+    /NOTA\s*FISCAL\s*(?:ELETR[OÔ]NICA\s*)?N[°º]?\s*:?\s*0*(\d{1,12})/, // NOTA FISCAL N° 006349
+    /NF[-\s]?E\s*N[°º]?\s*:?\s*0*(\d{1,12})/,                      // NF-E N° 123456
+    /N[°º\.]\s*0*(\d{1,12})/,                                       // N° 006349 / N.000248676
+    /NUMERO\s+(?:DA\s+)?(?:NF|NFE|NOTA)\s*[:\-]?\s*0*(\d{1,12})/,  // NUMERO DA NFE 006349
+  ];
+  for (const re of patterns) {
+    const m = t.match(re);
+    if (m?.[1] && m[1].length >= 1) return stripLeadingZeros(m[1]);
+  }
+  return "";
+}
+
+const NFE_CATS: Array<{ singular: string; plural: string; keys: string[] }> = [
+  { singular: "MICRO COMPUTADOR", plural: "MICRO COMPUTADORES", keys: ["MICRO COMPUTADOR", "COMPUTADOR DESKTOP", "DESKTOP"] },
+  { singular: "NOTEBOOK",         plural: "NOTEBOOKS",          keys: ["NOTEBOOK", "LAPTOP"] },
+  { singular: "MONITOR",          plural: "MONITORES",          keys: ["MONITOR"] },
+  { singular: "CARTUCHO DE TONER", plural: "CARTUCHOS DE TONER", keys: ["TONER", "CARTUCHO"] },
+  { singular: "IMPRESSORA",       plural: "IMPRESSORAS",        keys: ["IMPRESSORA"] },
+  { singular: "TECLADO",          plural: "TECLADOS",           keys: ["TECLADO"] },
+  { singular: "MOUSE",            plural: "MOUSES",             keys: ["MOUSE"] },
+  { singular: "NOBREAK",          plural: "NOBREAKS",           keys: ["NOBREAK", "NO-BREAK"] },
+  { singular: "BATERIA",          plural: "BATERIAS",           keys: ["BATERIA"] },
+  { singular: "CABO",             plural: "CABOS",              keys: ["CABO"] },
+  { singular: "SWITCH",           plural: "SWITCHES",           keys: ["SWITCH", "ROTEADOR"] },
+  { singular: "SERVIDOR",         plural: "SERVIDORES",         keys: ["SERVIDOR"] },
+  { singular: "CELULAR",          plural: "CELULARES",          keys: ["CELULAR", "SMARTPHONE"] },
+];
+
+const NFE_IGNORAR = [
+  "CNPJ", "CPF", "CHAVE", "PROTOCOLO", "FATURA", "NOTA FISCAL",
+  "DESTINATARIO", "EMITENTE", "VALOR TOTAL", "BASE DE CALCULO",
+  "ICMS", "IPI", "COFINS", "PIS", "CFOP", "NCM", "CEST",
+  "ASSINATURA", "NATUREZA", "INSCRICAO",
+];
+
+export function summarizeNfeObject(texto: string): string {
+  const t = norm(texto);
+
+  // Tenta a seção DADOS DOS PRODUTOS
+  const prodBloco = extrairBloco(t, /DADOS\s+DOS\s+PRODUTOS|DESCRI[CÇ][AÃ]O\s+DOS\s+PRODUTOS|PRODUTOS\s*[\/E]\s*SERVICOS/);
+  const fonte = prodBloco.length > 20 ? prodBloco : t;
+  const linhas = fonte.split(/\n/);
+
+  const contagens = new Map<string, number>();
+
+  for (const linha of linhas) {
+    const l = linha.trim();
+    if (l.length < 4) continue;
+    if (NFE_IGNORAR.some((ig) => l.includes(ig))) continue;
+    if (/^\d[\d\s,\.]*$/.test(l)) continue;
+
+    for (const cat of NFE_CATS) {
+      if (cat.keys.some((k) => l.includes(k))) {
+        contagens.set(cat.singular, (contagens.get(cat.singular) ?? 0) + 1);
+        break;
+      }
+    }
+  }
+
+  if (contagens.size === 0) {
+    // Fallback: pega a primeira linha descritiva da seção de produtos
+    for (const linha of linhas) {
+      const l = norm(linha).trim();
+      if (l.length >= 8 && l.length <= 120 &&
+          !NFE_IGNORAR.some((ig) => l.includes(ig)) &&
+          !/^\d[\d\s,\.]*$/.test(l) &&
+          isValidObject(l)) {
+        return limparEspacos(l);
+      }
+    }
+    return "";
+  }
+
+  // Monta resumo semântico
+  // Especial: MICRO COMPUTADOR + MONITOR → combinação descritiva
+  const temCpu = contagens.has("MICRO COMPUTADOR");
+  const temMonitor = contagens.has("MONITOR");
+  if (temCpu && temMonitor) {
+    const ordered = [...contagens.entries()]
+      .filter(([k]) => k !== "MICRO COMPUTADOR" && k !== "MONITOR")
+      .sort((a, b) => b[1] - a[1]);
+    const extras = ordered.map(([k]) => {
+      const def = NFE_CATS.find((c) => c.singular === k)!;
+      return (contagens.get(k) ?? 0) > 1 ? def.plural : def.singular;
+    });
+    const base = "MICRO COMPUTADOR E MONITOR";
+    return extras.length > 0 ? `${base} E ${extras.join(" E ")}` : base;
+  }
+
+  const ordenadas = [...contagens.entries()].sort((a, b) => b[1] - a[1]);
+  const partes = ordenadas.map(([cat, qtd]) => {
+    const def = NFE_CATS.find((c) => c.singular === cat)!;
+    return qtd > 1 ? def.plural : def.singular;
+  });
+  return partes.join(" E ");
+}
+
+export function extractNfeFields(texto: string): { numero: string; objeto: string } {
+  return {
+    numero: extractInvoiceNumber(texto),
+    objeto: summarizeNfeObject(texto),
+  };
+}
+
+/* ═══════════════════════════════════════════════
+   LINHA TELEFÔNICA
+   ═══════════════════════════════════════════════ */
+
+/** Normaliza um número de telefone brasileiro para somente dígitos (10-11). */
+export function normalizePhoneLine(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length >= 10 && digits.length <= 11) return digits;
+  return "";
+}
+
+/** Extrai número de linha telefônica do texto (próximo a "LINHA", "CHIP" etc.). */
+export function extractLinha(texto: string): string {
+  const t = norm(texto);
+
+  // 1ª: próximo a rótulos de LINHA/CHIP/TELEFONE
+  const reLabeled =
+    /(?:LINHA|CHIP|NUMERO\s+DO\s+(?:CHIP|CELULAR|TELEFONE)|TELEFONE\s+MOVEL)\s*[:\-–]?\s*([\d\s\(\)\-\.]{10,25})/g;
+  let m: RegExpExecArray | null;
+  while ((m = reLabeled.exec(t)) !== null) {
+    const d = normalizePhoneLine(m[1]!);
+    if (d) return d;
+  }
+
+  // 2ª: padrão DDD entre parênteses seguido de número
+  const reDDD = /\(\s*(\d{2})\s*\)\s*(\d[\d\s\-\.]{7,12})/g;
+  while ((m = reDDD.exec(t)) !== null) {
+    const d = normalizePhoneLine(m[1]! + m[2]!);
+    if (d) return d;
+  }
+
+  return "";
+}
+
+/* ═══════════════════════════════════════════════
    INFERÊNCIA SEMÂNTICA — ITENS DE MATERIAIS
    ═══════════════════════════════════════════════ */
 
@@ -718,6 +869,14 @@ export function extractIdentificadores(texto: string): Identificador[] {
   const reImei = /IMEI\s*[:\-–]?\s*(\d{10,20})/g;
   while ((m = reImei.exec(t)) !== null) adicionar("IMEI", m[1]!);
 
+  // LINHA telefônica
+  const reLinha =
+    /(?:LINHA|CHIP|NUMERO\s+DO\s+(?:CHIP|CELULAR|TELEFONE))\s*[:\-–]?\s*([\d\s\(\)\-\.]{10,25})/g;
+  while ((m = reLinha.exec(t)) !== null) {
+    const d = normalizePhoneLine(m[1]!);
+    if (d) adicionar("LINHA", d);
+  }
+
   return resultado;
 }
 
@@ -848,13 +1007,18 @@ export function extractFieldsByTypePaged(
     case "celular": {
       const nomeP1 = extractPersonNameFromLabeledField(p1) || extractPersonName(p1);
       const nomeP2 = extractPersonNameFromLabeledField(p2) || extractPersonName(p2);
-      // Preferir o mais completo (mais palavras)
       const nome =
         nomeP1.split(" ").length >= nomeP2.split(" ").length
           ? nomeP1 || nomeP2
           : nomeP2 || nomeP1;
+      const linha = extractLinha(textoCompleto);
+      return { ...base, nome, ...(linha ? { linha } : {}) } as Partial<FormularioData>;
+    }
 
-      return { ...base, nome } as Partial<FormularioData>;
+    /* ── NFE: número + objeto dos produtos ── */
+    case "nfe": {
+      const { numero, objeto } = extractNfeFields(textoCompleto);
+      return { ...base, numero, objeto } as Partial<FormularioData>;
     }
 
     /* ── Devolução: nome SOMENTE do campo "Nome", nunca do cabeçalho ── */
@@ -955,6 +1119,10 @@ export function avaliarConfiancaFormulario(
     case "contas-claro":
       check("competencia", "competência");
       check("codigo", "código");
+      break;
+    case "nfe":
+      check("numero", "número da NFE");
+      check("objeto", "objeto");
       break;
   }
 

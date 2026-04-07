@@ -14,6 +14,7 @@ const AI_SUPPORTED_TYPES = new Set([
   "monitor",
   "celular",
   "contas-claro",
+  "nfe",
 ]);
 
 export interface AiExtractionInput {
@@ -116,6 +117,21 @@ TIPO: Termo de Responsabilidade de Celular / Linha Telefônica
 - O nome deve ser completo, em maiúsculas, sem títulos ou cargos.
 - Se não encontrar o nome, retorne collaboratorName=null e reviewNeeded=true.`,
 
+    nfe: `
+TIPO: Nota Fiscal Eletrônica (NFE / DANFE)
+- Extraia o número da nota fiscal e coloque como único elemento em "pats".
+  Aceite formatos: "N° 006349", "N.000248676", "NF-e Nº 123456".
+  Remova zeros à esquerda: "006349" → "6349", "000248676" → "248676".
+  Coloque apenas o número (ex: "6349", "248676") em pats[0].
+- Extraia o objeto/resumo dos produtos ou serviços em "object".
+  Priorize a seção "DADOS DOS PRODUTOS/SERVIÇOS" ou "DESCRIÇÃO DOS ITENS".
+  Resuma semanticamente e em MAIÚSCULAS:
+    - Se houver computador + monitor → ex: "MICRO COMPUTADOR I5 E MONITOR 24 LENOVO"
+    - Se for toner/cartuchos → "CARTUCHOS DE TONER"
+    - Se for periféricos → "TECLADOS E MOUSES"
+  Ignore dados fiscais, chave de acesso, CNPJ, protocolo, destinatário e rodapé.
+- Se não encontrar o número, retorne pats=[] e reviewNeeded=true.`,
+
     "contas-claro": `
 TIPO: Fatura / Conta da Claro
 - Extraia a competência (mês e ano de referência da fatura) e coloque em "object".
@@ -140,8 +156,9 @@ TIPO: Termo de Devolução
 - NUNCA use o cabeçalho do documento como nome.
 - Extraia identificadores do conteúdo do formulário com atenção aos tipos:
   * PAT/PATRIMÔNIO: código patrimonial interno da empresa — geralmente um número curto (ex: "12345", "PAT001"). Coloque em "pats".
-  * SÉRIE: número de série do fabricante — alfanumérico, formato do fabricante (ex: "CML2-211", "HHOYON3", "SN-2024-001"). Coloque em "series".
+  * SÉRIE: número de série do fabricante — alfanumérico, formato do fabricante (ex: "CML2-211", "SN-2024-001"). Coloque em "series".
   * IMEI: número de 15 dígitos de celulares. Coloque em "imeis".
+  * LINHA: número de telefone celular brasileiro (10 ou 11 dígitos). Quando aparecer "LINHA", "CHIP" ou número de telefone, coloque os dígitos em "series" com prefixo "LINHA:" (ex: "LINHA:11919476323"). NÃO confunda com IMEI.
 - Se o documento listar apenas números de série (sem PAT explícito), coloque em "series", não em "pats".`,
   };
 

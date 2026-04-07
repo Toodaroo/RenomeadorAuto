@@ -35,6 +35,7 @@ function formatarIdentificadores(ids: Identificador[]): string[] {
       if (i.tipo === "NELMAC") return `NELMAC ${val}`;
       if (i.tipo === "SÉRIE") return `SÉRIE ${val}`;
       if (i.tipo === "IMEI") return `IMEI ${val}`;
+      if (i.tipo === "LINHA") return `LINHA ${val}`;
       return val;
     });
 }
@@ -143,10 +144,12 @@ export function gerarNomeFinal(
     }
 
     case "celular": {
-      const f = formulario as { tipo: "celular"; nome?: string };
+      const f = formulario as { tipo: "celular"; nome?: string; linha?: string };
       if (!f.nome?.trim()) erros.push("Nome do colaborador é obrigatório");
       if (erros.length === 0) {
-        nome = sep(["TERMO DE RESPONSABILIDADE", normalizarNome(f.nome!)]);
+        const partes: string[] = ["TERMO DE RESPONSABILIDADE", normalizarNome(f.nome!)];
+        if (f.linha?.trim()) partes.push(`LINHA ${f.linha.trim()}`);
+        nome = sep(partes);
       }
       break;
     }
@@ -166,9 +169,19 @@ export function gerarNomeFinal(
           "TERMO DE DEVOLUÇÃO",
           normalizarNome(f.nome!),
           ...formatarIdentificadores(
-            idsValidos as Array<{ id: string; tipo: "PAT" | "NELMAC" | "SÉRIE" | "IMEI"; valor: string }>
+            idsValidos as Array<{ id: string; tipo: "PAT" | "NELMAC" | "SÉRIE" | "IMEI" | "LINHA"; valor: string }>
           ),
         ]);
+      }
+      break;
+    }
+
+    case "nfe": {
+      const f = formulario as { tipo: "nfe"; numero?: string; objeto?: string };
+      if (!f.numero?.trim()) erros.push("Número da NFE é obrigatório");
+      if (!f.objeto?.trim()) erros.push("Objeto é obrigatório");
+      if (erros.length === 0) {
+        nome = sep(["NFE", f.numero!.trim(), normalizarObjeto(f.objeto!)]);
       }
       break;
     }

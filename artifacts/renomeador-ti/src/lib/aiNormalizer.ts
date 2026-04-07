@@ -12,7 +12,7 @@ import type { DocumentType } from "@/types/document";
 /* ─────────────────────────────────────────────────────────────
    Tipos internos
 ───────────────────────────────────────────────────────────── */
-type IdTipo = "PAT" | "SÉRIE" | "NELMAC" | "IMEI";
+type IdTipo = "PAT" | "SÉRIE" | "NELMAC" | "IMEI" | "LINHA";
 
 interface Classified {
   tipo: IdTipo;
@@ -38,6 +38,13 @@ export function classifyIdentifierCandidate(raw: string): Classified | null {
 
   /* 3. Numérico curto (4-8 dígitos) → PAT */
   if (/^\d{4,8}$/.test(v)) return { tipo: "PAT", valor: v };
+
+  /* 3b. LINHA: telefone brasileiro (10-11 dígitos) com prefixo explícito ou candidato limpo */
+  if (/^LINHA:(\d{10,11})$/.test(v)) {
+    const m = v.match(/^LINHA:(\d{10,11})$/);
+    return { tipo: "LINHA", valor: m![1]! };
+  }
+  if (/^\d{10,11}$/.test(v)) return { tipo: "LINHA", valor: v };
 
   /* 4. IMEI: exatamente 15 dígitos */
   if (/^\d{15}$/.test(v)) return { tipo: "IMEI", valor: v };
@@ -95,6 +102,7 @@ export function mapDevolucaoIdentifiers(aiResult: AiExtractionResult): {
   nelmacs: string[];
   series: string[];
   imeis: string[];
+  linhas: string[];
 } {
   const allCandidates = [
     ...aiResult.pats,
@@ -107,6 +115,7 @@ export function mapDevolucaoIdentifiers(aiResult: AiExtractionResult): {
   const nelmacs: string[] = [];
   const series: string[] = [];
   const imeis: string[] = [];
+  const linhas: string[] = [];
   const seen = new Set<string>();
 
   for (const candidate of allCandidates) {
@@ -122,10 +131,11 @@ export function mapDevolucaoIdentifiers(aiResult: AiExtractionResult): {
       case "NELMAC": nelmacs.push(classified.valor); break;
       case "SÉRIE":  series.push(classified.valor);  break;
       case "IMEI":   imeis.push(classified.valor);   break;
+      case "LINHA":  linhas.push(classified.valor);  break;
     }
   }
 
-  return { pats, nelmacs, series, imeis };
+  return { pats, nelmacs, series, imeis, linhas };
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -260,8 +270,10 @@ export function normalizeAiExtraction(
   switch (tipo) {
     case "devolucao": {
       /* Reclassifica todos os candidatos com regras determinísticas */
-      const { pats, nelmacs, series, imeis } = mapDevolucaoIdentifiers(aiResult);
-      return { ...aiResult, pats, nelmacs, series, imeis };
+      const { pats, nelmacs, series, imeis, linhas } = mapDevolucaoIdentifiers(aiResult);
+      /* Codifica linhas de volta em series com prefixo "LINHA:" para o aiClient detectar */
+      const seriesComLinhas = [...series, ...linhas.map((l) => `LINHA:${l}`)];
+      return { ...aiResult, pats, nelmacs, series: seriesComLinhas, imeis };
     }
 
     case "radio": {

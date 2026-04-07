@@ -129,6 +129,7 @@ function ListaIdentificadores({
             <option value="NELMAC">NELMAC</option>
             <option value="SÉRIE">SÉRIE</option>
             <option value="IMEI">IMEI</option>
+            <option value="LINHA">LINHA</option>
           </select>
           <input
             value={id.valor}
@@ -264,14 +265,25 @@ export function FormularioDinamico({ tipo, formulario, onChange }: Props) {
 
   if (tipo === "celular") {
     return (
-      <div>
-        <label className={labelClass}>Nome do Colaborador *</label>
-        <input
-          value={field<string>("nome", "")}
-          onChange={(e) => update("nome", e.target.value)}
-          placeholder="Ex: JOÃO SILVA"
-          className={inputClass}
-        />
+      <div className="space-y-4">
+        <div>
+          <label className={labelClass}>Nome do Colaborador *</label>
+          <input
+            value={field<string>("nome", "")}
+            onChange={(e) => update("nome", e.target.value)}
+            placeholder="Ex: JOÃO SILVA"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>Linha (opcional)</label>
+          <input
+            value={field<string>("linha", "")}
+            onChange={(e) => update("linha", e.target.value)}
+            placeholder="Ex: 11919476323"
+            className={inputClass}
+          />
+        </div>
       </div>
     );
   }
@@ -320,6 +332,31 @@ export function FormularioDinamico({ tipo, formulario, onChange }: Props) {
           placeholder="Ex: MANUTENÇÃO DE IMPRESSORA"
           className={inputClass}
         />
+      </div>
+    );
+  }
+
+  if (tipo === "nfe") {
+    return (
+      <div className="space-y-4">
+        <div>
+          <label className={labelClass}>Número da NFE *</label>
+          <input
+            value={field<string>("numero", "")}
+            onChange={(e) => update("numero", e.target.value)}
+            placeholder="Ex: 6349"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>Objeto *</label>
+          <input
+            value={field<string>("objeto", "")}
+            onChange={(e) => update("objeto", e.target.value)}
+            placeholder="Ex: MICRO COMPUTADOR I5 E MONITOR 24 LENOVO"
+            className={inputClass}
+          />
+        </div>
       </div>
     );
   }

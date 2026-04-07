@@ -1,0 +1,97 @@
+Evolua o projeto atual sem recomeçar do zero e sem quebrar o que já funciona.
+
+IMPORTANTE:
+- Não refaça a UI.
+- Não altere login, tema, preview PDF, downloads existentes ou modo manual.
+- Preserve OCR, IA e fluxo atual.
+- Implemente apenas os novos padrões documentais e a normalização correspondente.
+
+OBJETIVO:
+Adicionar suporte correto para:
+1. LINHA + número de telefone
+2. NFE
+3. combinação IMEI + LINHA em documentos de devolução/celular quando existir
+
+NOVO TIPO DOCUMENTAL:
+- NFE
+
+PADRÃO DE SAÍDA PARA NFE:
+NFE - {NUMERO} - {OBJETO}
+
+Exemplos esperados:
+- NFE - 6349 - MICRO COMPUTADOR I5 E MONITOR 24 LENOVO
+- NFE - 248676 - CARTUCHOS DE TONER
+
+REGRAS DE EXTRAÇÃO PARA NFE:
+1. Extrair o número da NFE:
+- aceitar N° 006349 => normalizar para 6349
+- aceitar N.000248676 => normalizar para 248676
+- remover zeros à esquerda quando fizer sentido
+
+2. Extrair o objeto da NFE:
+- priorizar a tabela “DADOS DOS PRODUTOS/SERVIÇOS”
+- resumir os itens em um objeto limpo
+- ignorar dados fiscais, chave de acesso, protocolo, destinatário e rodapé
+
+3. Regras semânticas do objeto:
+- se houver MICRO COMPUTADOR + MONITOR, gerar algo como:
+  MICRO COMPUTADOR I5 E MONITOR 24 LENOVO
+- se a nota for de cartuchos/toners, resumir como:
+  CARTUCHOS DE TONER
+- não deixar o objeto vir poluído com códigos fiscais ou descrição técnica excessiva
+
+NOVO CAMPO / PADRÃO PARA LINHA:
+Quero suporte ao padrão LINHA com número de telefone, principalmente em devolução e celular.
+
+Quando houver:
+- LINHA
+- CHIP
+- número telefônico
+- telefone móvel
+
+Extrair e normalizar para:
+LINHA {DDDNUMERO}
+
+Exemplo:
+(11) 9-1947-6323 => LINHA 11919476323
+
+REGRAS:
+- remover parênteses, espaços e hífens
+- manter somente números
+- permitir números brasileiros com 10 ou 11 dígitos
+- se houver chip/operadora no texto, ignorar isso no valor final e manter só o número
+
+INTEGRAÇÃO COM DEVOLUÇÃO E CELULAR:
+Quando existirem IMEI e LINHA no mesmo documento:
+- extrair ambos
+- classificar corretamente
+- não confundir linha com IMEI
+- não jogar telefone em campo de série
+- não jogar telefone em objeto
+
+Para devolução:
+- se houver PAT, IMEI e LINHA, o nome final deve permitir todos os identificadores válidos
+- manter a ordem lógica
+
+Exemplo esperado:
+TERMO DE DEVOLUÇÃO - JULIANA DOS SANTOS FRUTUOSO - PAT1213 - PAT845 - IMEI 358302238520579 - LINHA 11919476323
+
+IMPLEMENTAÇÃO:
+- adicionar o tipo documental NFE
+- criar parser local e suporte de IA para NFE
+- criar normalizador de linha telefônica
+- ajustar classificadores de identificadores
+- ajustar geração do nome final
+
+FUNÇÕES SUGERIDAS:
+- extractNfeFields()
+- extractInvoiceNumber()
+- summarizeNfeObject()
+- normalizePhoneLine()
+- classifyLineOrImei()
+- buildNfeFilename()
+
+MOSTRE:
+- arquivos alterados
+- funções criadas/ajustadas
+- revise build

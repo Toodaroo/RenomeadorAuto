@@ -23,6 +23,7 @@ const AI_SUPPORTED_TYPES: DocumentType[] = [
   "monitor",
   "celular",
   "contas-claro",
+  "nfe",
 ];
 
 export function isAiSupportedType(tipo: DocumentType | ""): tipo is DocumentType {
@@ -80,11 +81,24 @@ export function aiResultToFormulario(
       };
 
     case "devolucao": {
+      // The AI may encode LINHA numbers with a "LINHA:" prefix in series
+      const linhas: string[] = [];
+      const seriesLimpa: string[] = [];
+      for (const v of ai.series) {
+        const upper = v.trim().toUpperCase();
+        if (upper.startsWith("LINHA:")) {
+          const digits = upper.slice(6).replace(/\D/g, "");
+          if (digits.length >= 10 && digits.length <= 11) linhas.push(digits);
+        } else {
+          seriesLimpa.push(v);
+        }
+      }
       const identificadores: Identificador[] = [
         ...ai.pats.map((v) => ({ id: crypto.randomUUID(), tipo: "PAT" as const, valor: v })),
         ...ai.nelmacs.map((v) => ({ id: crypto.randomUUID(), tipo: "NELMAC" as const, valor: v })),
-        ...ai.series.map((v) => ({ id: crypto.randomUUID(), tipo: "SÉRIE" as const, valor: v })),
+        ...seriesLimpa.map((v) => ({ id: crypto.randomUUID(), tipo: "SÉRIE" as const, valor: v })),
         ...ai.imeis.map((v) => ({ id: crypto.randomUUID(), tipo: "IMEI" as const, valor: v })),
+        ...linhas.map((v) => ({ id: crypto.randomUUID(), tipo: "LINHA" as const, valor: v })),
       ];
       return {
         tipo: "devolucao",
@@ -121,10 +135,24 @@ export function aiResultToFormulario(
         pats: ai.pats,
       };
 
-    case "celular":
+    case "celular": {
+      // AI may return a phone number in series[0] when it detects a linha
+      const linhaDigits = ai.series[0]
+        ? ai.series[0].replace(/\D/g, "").slice(0, 11)
+        : "";
+      const linha = linhaDigits.length >= 10 ? linhaDigits : "";
       return {
         tipo: "celular",
         nome: ai.collaboratorName ?? "",
+        ...(linha ? { linha } : {}),
+      };
+    }
+
+    case "nfe":
+      return {
+        tipo: "nfe",
+        numero: ai.pats[0] ?? "",
+        objeto: ai.object ?? "",
       };
 
     case "contas-claro":

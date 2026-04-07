@@ -58,6 +58,26 @@ export function classificarDocumento(texto: string): ResultadoClassificacao {
 
   const scores: Array<[DocumentType, number, string]> = [];
 
+  /* ── NFE (Nota Fiscal Eletrônica) ── */
+  {
+    const sinaisFortes = conta(t, [
+      "NOTA FISCAL ELETRONICA",
+      "NOTA FISCAL ELETRONICAA",
+      "NF-E",
+      "NFE",
+      "DANFE",
+      "CHAVE DE ACESSO",
+      "DADOS DOS PRODUTOS",
+    ]);
+    const sinaisMedios = conta(t, ["NOTA FISCAL", "PROTOCOLO", "NATUREZA DA OPERACAO"]);
+    const score = sinaisFortes * 50 + sinaisMedios * 15 +
+      scoreZonas(zonas, ["NOTA FISCAL", "CHAVE DE ACESSO", "DADOS DOS PRODUTOS"]);
+
+    if (sinaisFortes >= 1 || sinaisMedios >= 2) {
+      scores.push(["nfe", score, "nota fiscal eletrônica detectada"]);
+    }
+  }
+
   /* ── CONTAS DA CLARO ── */
   {
     const sinaisFortes = conta(t, [
