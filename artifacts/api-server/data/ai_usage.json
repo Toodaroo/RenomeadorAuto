@@ -52,5 +52,113 @@
     "outputTokens": 72,
     "estimatedCostUsd": 0.00024240000000000004,
     "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:24:03.972Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2258,
+    "outputTokens": 94,
+    "estimatedCostUsd": 0.00026340000000000006,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:25:41.499Z",
+    "docType": "nfe",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2891,
+    "outputTokens": 113,
+    "estimatedCostUsd": 0.0003343,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:25:54.877Z",
+    "docType": "requisicao-materiais",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2270,
+    "outputTokens": 85,
+    "estimatedCostUsd": 0.000261,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:01.518Z",
+    "docType": "requisicao-servico",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2281,
+    "outputTokens": 77,
+    "estimatedCostUsd": 0.00025890000000000006,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:15.118Z",
+    "docType": "celular",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 4373,
+    "outputTokens": 96,
+    "estimatedCostUsd": 0.00047570000000000007,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:21.349Z",
+    "docType": "devolucao",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2174,
+    "outputTokens": 78,
+    "estimatedCostUsd": 0.0002486,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:31.967Z",
+    "docType": "monitor",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 3826,
+    "outputTokens": 122,
+    "estimatedCostUsd": 0.0004314,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:41.898Z",
+    "docType": "notebook",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 3889,
+    "outputTokens": 99,
+    "estimatedCostUsd": 0.00042850000000000006,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:48.400Z",
+    "docType": "requisicao-materiais",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2270,
+    "outputTokens": 79,
+    "estimatedCostUsd": 0.0002586,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:26:55.407Z",
+    "docType": "radio",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 3863,
+    "outputTokens": 62,
+    "estimatedCostUsd": 0.0004111,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:27:05.718Z",
+    "docType": "nelmac",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 3836,
+    "outputTokens": 62,
+    "estimatedCostUsd": 0.00040840000000000006,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:27:16.651Z",
+    "docType": "desktop",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 3850,
+    "outputTokens": 64,
+    "estimatedCostUsd": 0.0004106,
+    "status": "ok"
   }
 ]
