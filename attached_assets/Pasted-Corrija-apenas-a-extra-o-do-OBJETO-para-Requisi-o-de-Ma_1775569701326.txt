@@ -1,0 +1,74 @@
+Corrija apenas a extração do OBJETO para:
+- Requisição de Materiais
+- Requisição de Serviço / Locações
+
+Não mexa em login, tema, preview PDF, downloads, UI geral ou fluxo manual.
+
+OBJETIVO:
+Melhorar a precisão do objeto usando regras semânticas baseadas nos documentos reais.
+
+REQUISIÇÃO DE MATERIAIS
+Problema:
+O objeto ainda pode ficar genérico demais ou poluído.
+
+Quero nova lógica:
+1. Prioridade do objeto:
+- tabela de itens
+- campo EQUIPAMENTO
+- observações, apenas como complemento
+
+2. Resumo por categoria dominante:
+Exemplos esperados:
+- porteiro + switch + adaptadores => PORTEIRO E SWITCH
+- toner + cartucho + webcam => TONER, CARTUCHO E WEBCAM
+- TV => TV
+- se houver itens redundantes, resumir sem exagero
+
+3. Regras:
+- ignorar marcas, quantidades, códigos e carimbos
+- ignorar detalhes técnicos excessivos quando não forem necessários para o nome final
+- normalizar plural/singular com bom senso
+- manter objeto curto, claro e útil
+
+REQUISIÇÃO DE SERVIÇO / LOCAÇÕES
+Problema:
+O objeto pode vir poluído ou incompleto.
+
+Quero nova lógica:
+1. Prioridade:
+- DESCRIÇÃO
+- Detalhamento do Serviço
+- observações apenas se agregarem contexto real
+
+2. Exemplos esperados:
+- LICENÇA SOFTWARE ADOBE ACROBAT PROFESSIONAL
+- LOCAÇÃO DE NOTEBOOK I7 13 GERAÇÃO 16GB
+- LICENÇA ANTIVIRUS KASPERSKY 2 ANOS
+
+3. Regras:
+- remover datas, códigos, carimbos, setor, tarefa, endereço e validações
+- não misturar nomes de pessoas no objeto
+- não trazer frases administrativas
+- usar detalhamento só para complementar a descrição principal
+- limpar OCR sujo e normalizar texto
+
+IMPLEMENTAÇÃO:
+- melhorar parser local
+- manter IA como apoio, não como única fonte
+- criar camada final de limpeza e resumo semântico
+
+FUNÇÕES SUGERIDAS:
+- summarizeMaterialRequestObject()
+- cleanMaterialObject()
+- summarizeServiceRequestObject()
+- cleanServiceObjectFinal()
+
+REGRAS IMPORTANTES:
+- o objeto final deve ser curto
+- o objeto final deve ser legível
+- o objeto final deve refletir o que realmente foi solicitado
+
+MOSTRE:
+- arquivos alterados
+- funções alteradas/criadas
+- revise build

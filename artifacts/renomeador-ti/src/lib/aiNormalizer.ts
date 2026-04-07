@@ -143,42 +143,59 @@ export function mapDevolucaoIdentifiers(aiResult: AiExtractionResult): {
    Fallback: quando a IA não identifica o objeto, analisa o texto
    do OCR e devolve as categorias dominantes encontradas.
 ───────────────────────────────────────────────────────────── */
-const CATEGORIAS: Array<{ palavras: string[]; label: string }> = [
-  { palavras: ["BATER"],                     label: "BATERIA" },
-  { palavras: ["ESTABILIZ"],                 label: "ESTABILIZADOR" },
-  { palavras: ["NOBREAK", "NO-BREAK", "NO BREAK"], label: "NOBREAK" },
-  { palavras: ["CABO", "CABLE"],             label: "CABO" },
-  { palavras: ["SWITCH", "COMUTADOR"],       label: "SWITCH" },
-  { palavras: ["ROTEADOR", "ROUTER"],        label: "ROTEADOR" },
-  { palavras: ["TECLADO"],                   label: "TECLADO" },
-  { palavras: ["MOUSE"],                     label: "MOUSE" },
-  { palavras: ["MONITOR"],                   label: "MONITOR" },
-  { palavras: ["NOTEBOOK"],                  label: "NOTEBOOK" },
-  { palavras: ["COMPUTADOR", "DESKTOP"],     label: "COMPUTADOR" },
-  { palavras: ["IMPRESSORA", "PRINTER"],     label: "IMPRESSORA" },
-  { palavras: ["HEADSET", "FONE"],           label: "HEADSET" },
-  { palavras: ["CARTUCHO", "TONER"],         label: "CARTUCHO" },
-  { palavras: ["RADIO", "RÁDIO"],            label: "RADIO" },
-  { palavras: ["MEMORIA", "HD", "SSD"],      label: "ARMAZENAMENTO" },
+const CATEGORIAS: Array<{ palavras: string[]; singular: string; plural: string }> = [
+  { palavras: ["PORTEIRO"],                            singular: "PORTEIRO ELETRONICO",  plural: "PORTEIROS ELETRONICOS" },
+  { palavras: ["SWITCH", "COMUTADOR"],                 singular: "SWITCH",               plural: "SWITCHES" },
+  { palavras: ["ROTEADOR", "ROUTER"],                  singular: "ROTEADOR",             plural: "ROTEADORES" },
+  { palavras: ["PATCH PANEL"],                         singular: "PATCH PANEL",          plural: "PATCH PANELS" },
+  { palavras: ["RACK"],                                singular: "RACK",                 plural: "RACKS" },
+  { palavras: ["NOBREAK", "NO-BREAK", "NO BREAK"],     singular: "NOBREAK",              plural: "NOBREAKS" },
+  { palavras: ["ESTABILIZ"],                           singular: "ESTABILIZADOR",        plural: "ESTABILIZADORES" },
+  { palavras: ["BATER"],                               singular: "BATERIA",              plural: "BATERIAS" },
+  { palavras: ["TONER"],                               singular: "TONER",                plural: "TONERS" },
+  { palavras: ["CARTUCHO"],                            singular: "CARTUCHO",             plural: "CARTUCHOS" },
+  { palavras: ["WEBCAM"],                              singular: "WEBCAM",               plural: "WEBCAMS" },
+  { palavras: ["TELEVISAO", "TELEVISOR", " TV "],      singular: "TV",                   plural: "TVS" },
+  { palavras: ["MONITOR"],                             singular: "MONITOR",              plural: "MONITORES" },
+  { palavras: ["NOTEBOOK", "LAPTOP"],                  singular: "NOTEBOOK",             plural: "NOTEBOOKS" },
+  { palavras: ["COMPUTADOR", "DESKTOP"],               singular: "COMPUTADOR",           plural: "COMPUTADORES" },
+  { palavras: ["IMPRESSORA", "PRINTER"],               singular: "IMPRESSORA",           plural: "IMPRESSORAS" },
+  { palavras: ["HEADSET", "FONE DE OUVIDO"],           singular: "HEADSET",              plural: "HEADSETS" },
+  { palavras: ["CABO", "CABLE"],                       singular: "CABO",                 plural: "CABOS" },
+  { palavras: ["ADAPTADOR"],                           singular: "ADAPTADOR",            plural: "ADAPTADORES" },
+  { palavras: ["MEMORIA", "HD", "SSD"],                singular: "MEMORIA",              plural: "MEMORIAS" },
+  { palavras: ["SERVIDOR"],                            singular: "SERVIDOR",             plural: "SERVIDORES" },
+  { palavras: ["TECLADO"],                             singular: "TECLADO",              plural: "TECLADOS" },
+  { palavras: ["MOUSE"],                               singular: "MOUSE",                plural: "MOUSES" },
+  { palavras: ["RADIO", "RÁDIO"],                      singular: "RADIO",                plural: "RADIOS" },
 ];
+
+function joinSemanticoAi(partes: string[]): string {
+  if (partes.length === 0) return "";
+  if (partes.length === 1) return partes[0]!;
+  if (partes.length === 2) return `${partes[0]} E ${partes[1]}`;
+  return partes.slice(0, -1).join(", ") + " E " + partes[partes.length - 1];
+}
 
 export function resumirMateriaisLocal(pages: string[]): string | null {
   const text = pages.join(" ").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const encontrados: string[] = [];
 
-  for (const { palavras, label } of CATEGORIAS) {
-    if (palavras.some((p) => text.includes(p)) && !encontrados.includes(label)) {
-      encontrados.push(label);
+  for (const { palavras, singular } of CATEGORIAS) {
+    if (palavras.some((p) => text.includes(p)) && !encontrados.includes(singular)) {
+      encontrados.push(singular);
     }
   }
 
   if (encontrados.length === 0) return null;
-  /* Une com " E " se múltiplas categorias, senão retorna a única no plural */
-  if (encontrados.length === 1) {
-    const label = encontrados[0]!;
-    return label.endsWith("A") || label.endsWith("O") ? label + "S" : label;
-  }
-  return encontrados.join(" E ");
+
+  // Resolve singular/plural e une com joinSemantico
+  const partes = encontrados.slice(0, 4).map((s) => {
+    const def = CATEGORIAS.find((c) => c.singular === s)!;
+    const count = (text.match(new RegExp(def.palavras[0]!, "g")) ?? []).length;
+    return count > 1 ? def.plural : def.singular;
+  });
+  return joinSemanticoAi(partes);
 }
 
 /* ─────────────────────────────────────────────────────────────

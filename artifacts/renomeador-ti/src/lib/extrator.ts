@@ -555,63 +555,81 @@ export function extractLinha(texto: string): string {
 }
 
 /* ═══════════════════════════════════════════════
-   INFERÊNCIA SEMÂNTICA — ITENS DE MATERIAIS
+   HELPER DE JUNÇÃO SEMÂNTICA
    ═══════════════════════════════════════════════ */
 
-/**
- * Infere o objeto a partir das categorias dominantes dos itens da tabela.
- * Ex: 3 linhas com "BATERIA" + 2 com "ESTABILIZADOR" → "BATERIAS E ESTABILIZADORES"
- *
- * Estratégia:
- * 1. Tenta encontrar o bloco "DESCRICAO DOS MATERIAIS" e varre só ele.
- * 2. Se não achar, varre o documento inteiro ignorando linhas administrativas.
- */
-export function extractObjectFromMaterialItems(texto: string): string {
-  const t = norm(texto);
+/** Une categorias como "A", "A E B" ou "A, B E C". */
+function joinSemantico(partes: string[]): string {
+  if (partes.length === 0) return "";
+  if (partes.length === 1) return partes[0]!;
+  if (partes.length === 2) return `${partes[0]} E ${partes[1]}`;
+  return partes.slice(0, -1).join(", ") + " E " + partes[partes.length - 1];
+}
 
-  // Categorias semânticas — ordem define prioridade de listagem
-  const CATS: Array<{ singular: string; plural: string; keys: string[] }> = [
-    { singular: "BATERIA",       plural: "BATERIAS",        keys: ["BATERIA"] },
-    { singular: "ESTABILIZADOR", plural: "ESTABILIZADORES", keys: ["ESTABILIZADOR"] },
-    { singular: "NOBREAK",       plural: "NOBREAKS",        keys: ["NOBREAK", "NO-BREAK"] },
-    { singular: "CABO",          plural: "CABOS",           keys: ["CABO"] },
-    { singular: "FONTE",         plural: "FONTES",          keys: ["FONTE DE ALIMENTACAO", "FONTE ALIMENTACAO"] },
-    { singular: "IMPRESSORA",    plural: "IMPRESSORAS",     keys: ["IMPRESSORA"] },
-    { singular: "TECLADO",       plural: "TECLADOS",        keys: ["TECLADO"] },
-    { singular: "MOUSE",         plural: "MOUSES",          keys: ["MOUSE"] },
-    { singular: "MEMORIA",       plural: "MEMORIAS",        keys: ["MEMORIA", " HD ", " SSD "] },
-    { singular: "SWITCH",        plural: "SWITCHES",        keys: ["SWITCH", "ROTEADOR", "MODEM"] },
-    { singular: "FERRAMENTA",    plural: "FERRAMENTAS",     keys: ["FERRAMENTA"] },
-  ];
+/* ═══════════════════════════════════════════════
+   REQUISIÇÃO DE MATERIAIS — parser semântico
+   ═══════════════════════════════════════════════ */
 
-  // Linhas que são CERTAMENTE administrativas (não são itens da tabela)
-  // "DATA" removido pois é muito amplo e pode bloquear itens válidos
-  const IGNORAR = [
-    "ASSINATURA", "APROVADO", "CNPJ", "REVISAO",
-    "MATRICULA", "CARGO", "TOTAL:", "SOLICITANTE:",
-    "DESCRICAO DOS MATERIAIS", "UNIDADE", "QUANTIDADE",
-  ];
+const MAT_CATS: Array<{ singular: string; plural: string; keys: string[] }> = [
+  { singular: "PORTEIRO ELETRONICO", plural: "PORTEIROS ELETRONICOS", keys: ["PORTEIRO"] },
+  { singular: "SWITCH",             plural: "SWITCHES",              keys: ["SWITCH"] },
+  { singular: "ROTEADOR",           plural: "ROTEADORES",            keys: ["ROTEADOR", "ROUTER"] },
+  { singular: "MODEM",              plural: "MODEMS",                keys: ["MODEM"] },
+  { singular: "RACK",               plural: "RACKS",                 keys: ["RACK"] },
+  { singular: "PATCH PANEL",        plural: "PATCH PANELS",          keys: ["PATCH PANEL"] },
+  { singular: "NOBREAK",            plural: "NOBREAKS",              keys: ["NOBREAK", "NO-BREAK"] },
+  { singular: "ESTABILIZADOR",      plural: "ESTABILIZADORES",       keys: ["ESTABILIZADOR"] },
+  { singular: "BATERIA",            plural: "BATERIAS",              keys: ["BATERIA"] },
+  { singular: "TONER",              plural: "TONERS",                keys: ["TONER"] },
+  { singular: "CARTUCHO",           plural: "CARTUCHOS",             keys: ["CARTUCHO"] },
+  { singular: "WEBCAM",             plural: "WEBCAMS",               keys: ["WEBCAM", "CAMERA WEB"] },
+  { singular: "TV",                 plural: "TVS",                   keys: ["TELEVISAO", "TELEVISOR", " TV "] },
+  { singular: "MONITOR",            plural: "MONITORES",             keys: ["MONITOR"] },
+  { singular: "NOTEBOOK",           plural: "NOTEBOOKS",             keys: ["NOTEBOOK", "LAPTOP"] },
+  { singular: "COMPUTADOR",         plural: "COMPUTADORES",          keys: ["COMPUTADOR", "DESKTOP", "MICRO COMPUTADOR"] },
+  { singular: "IMPRESSORA",         plural: "IMPRESSORAS",           keys: ["IMPRESSORA"] },
+  { singular: "TECLADO",            plural: "TECLADOS",              keys: ["TECLADO"] },
+  { singular: "MOUSE",              plural: "MOUSES",                keys: ["MOUSE"] },
+  { singular: "HEADSET",            plural: "HEADSETS",              keys: ["HEADSET", "FONE DE OUVIDO"] },
+  { singular: "CABO",               plural: "CABOS",                 keys: ["CABO"] },
+  { singular: "ADAPTADOR",          plural: "ADAPTADORES",           keys: ["ADAPTADOR"] },
+  { singular: "FONTE",              plural: "FONTES",                keys: ["FONTE DE ALIMENTACAO", "FONTE ALIMENTACAO"] },
+  { singular: "MEMORIA",            plural: "MEMORIAS",              keys: ["MEMORIA", " HD ", " SSD ", "DISCO"] },
+  { singular: "SERVIDOR",           plural: "SERVIDORES",            keys: ["SERVIDOR"] },
+  { singular: "RADIO",              plural: "RADIOS",                keys: ["RADIO", "RÁDIO"] },
+  { singular: "FERRAMENTA",         plural: "FERRAMENTAS",           keys: ["FERRAMENTA"] },
+];
 
-  // Tenta trabalhar dentro do bloco de descrição da tabela
-  const blocoTabela = extrairBloco(t, /DESCRI[CÇ][AÃ]O\s*DOS?\s*MATERIAIS?/);
-  const fonte = blocoTabela.length > 10 ? blocoTabela : t;
-  const linhas = fonte.split(/\n/);
+const MAT_IGNORAR = [
+  "ASSINATURA", "APROVADO", "CNPJ", "REVISAO", "MATRICULA", "CARGO",
+  "TOTAL:", "SOLICITANTE:", "DESCRICAO DOS MATERIAIS", "UNIDADE", "QUANTIDADE",
+  "ITEM", "UNID", "QTDE", "QTDADE", "VALOR", "R$", "VISTO",
+];
 
+/** Limpeza final de um objeto de material: remove quantidades, códigos, valores monetários. */
+export function cleanMaterialObject(texto: string): string {
+  if (!texto) return "";
+  let s = norm(texto);
+  s = s.replace(/^\d+\s*(?:UN(?:IDADE)?|PCS?|X|CX)?\s*/i, "");
+  s = s.replace(/^[A-Z]{0,3}\d{3,6}[\.\-\s]+/, "");
+  s = s.replace(/R\$[\s\d,\.]+/g, "");
+  s = s.replace(/\s+\d{4,}\s*$/, "");
+  return limparEspacos(s);
+}
+
+/** Conta categorias semânticas dentro de um bloco de texto. */
+function inferirCategoriasMateriaisBloco(bloco: string): string {
+  const t = norm(bloco);
+  const linhas = t.split(/\n/);
   const contagens = new Map<string, number>();
 
   for (const linha of linhas) {
     const l = linha.trim();
-    if (l.length < 5) continue;
-    // Pula linhas que são claramente admin/cabeçalho
-    if (IGNORAR.some((ig) => l.includes(ig))) continue;
-    // Pula linhas que parecem ser só números ou códigos
+    if (l.length < 4) continue;
+    if (MAT_IGNORAR.some((ig) => l.includes(ig))) continue;
     if (/^\d[\d\s,\.]*$/.test(l)) continue;
 
-    // "BATERIA PARA NOBREAK" → BATERIA; não conta NOBREAK separado nessa linha
-    const temBateria = l.includes("BATERIA");
-
-    for (const cat of CATS) {
-      if (cat.singular === "NOBREAK" && temBateria) continue;
+    for (const cat of MAT_CATS) {
       if (cat.keys.some((k) => l.includes(k))) {
         contagens.set(cat.singular, (contagens.get(cat.singular) ?? 0) + 1);
         break;
@@ -621,68 +639,183 @@ export function extractObjectFromMaterialItems(texto: string): string {
 
   if (contagens.size === 0) return "";
 
-  // Ordena por frequência decrescente
-  const ordenadas = [...contagens.entries()].sort((a, b) => b[1] - a[1]);
-
+  const ordenadas = [...contagens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const partes = ordenadas.map(([cat, qtd]) => {
-    const def = CATS.find((c) => c.singular === cat)!;
+    const def = MAT_CATS.find((c) => c.singular === cat)!;
     return qtd > 1 ? def.plural : def.singular;
   });
+  return joinSemantico(partes);
+}
 
-  return partes.join(" E ");
+/**
+ * Resumo semântico do objeto da Requisição de Materiais.
+ * Prioridade: tabela de itens (DESCRIÇÃO/ESPECIFICAÇÃO) → documento inteiro →
+ *             campo EQUIPAMENTO → campo OBJETO/FINALIDADE.
+ */
+export function summarizeMaterialRequestObject(texto: string): string {
+  const t = norm(texto);
+
+  // 1ª: bloco DESCRIÇÃO DOS MATERIAIS (seção da tabela)
+  const blocoDesc = extrairBloco(t, /DESCRI[CÇ][AÃ]O\s*DOS?\s*MATERIAIS?/);
+  if (blocoDesc.length > 10) {
+    const res = inferirCategoriasMateriaisBloco(blocoDesc);
+    if (res) return res;
+  }
+
+  // 2ª: bloco ESPECIFICAÇÃO
+  const blocoEspec = extrairBloco(t, /ESPECIFICA[CÇ][AÃ]O/);
+  if (blocoEspec.length > 10) {
+    const res = inferirCategoriasMateriaisBloco(blocoEspec);
+    if (res) return res;
+  }
+
+  // 3ª: inferência no documento inteiro (mais permissiva)
+  const resGlobal = inferirCategoriasMateriaisBloco(t);
+  if (resGlobal) return resGlobal;
+
+  // 4ª: campo EQUIPAMENTO (label estruturado)
+  const vEq = valorAposLabel(texto, /(?:^|\n)\s*EQUIPAMENTO\s*[:\-–]/);
+  if (vEq.length > 3 && isValidObject(vEq)) return cleanMaterialObject(norm(vEq));
+
+  // 5ª: campo OBJETO / FINALIDADE / MATERIAL SOLICITADO
+  const vObj = valorAposLabel(texto, /(?:OBJETO|FINALIDADE|MATERIAL\s+SOLICITADO)\s*[:\-–]/);
+  if (vObj.length > 3 && isValidObject(vObj)) return cleanMaterialObject(norm(vObj));
+
+  return "";
+}
+
+/**
+ * Mantida por compatibilidade. Delega para summarizeMaterialRequestObject.
+ */
+export function extractObjectFromMaterialItems(texto: string): string {
+  return summarizeMaterialRequestObject(texto);
 }
 
 /* ═══════════════════════════════════════════════
-   LIMPEZA SEMÂNTICA — OBJETO DE SERVIÇO
+   REQUISIÇÃO DE SERVIÇO / LOCAÇÕES — parser aprimorado
    ═══════════════════════════════════════════════ */
 
-/** Dicionário de correções de OCR para marcas e palavras comuns em serviços. */
+/** Dicionário de correções de OCR para marcas e palavras em serviços. */
 const CORRECOES_OCR: Array<[RegExp, string]> = [
   [/\bMETORATA\b/g,   "MOTOROLA"],
   [/\bMOTORATA\b/g,   "MOTOROLA"],
   [/\bMATOROLA\b/g,   "MOTOROLA"],
   [/\bMETROLA\b/g,    "MOTOROLA"],
-  [/\bMOT0ROLA\b/g,   "MOTOROLA"],  // zero no lugar de O
-  [/\bMOTOROIA\b/g,   "MOTOROLA"],  // I no lugar de L
+  [/\bMOT0ROLA\b/g,   "MOTOROLA"],
+  [/\bMOTOROIA\b/g,   "MOTOROLA"],
   [/\bMANUTANCOA\b/g, "MANUTENCAO"],
   [/\bMANUTENCAO\b/g, "MANUTENCAO"],
   [/\bCOMUNICACAO\b/g,"COMUNICACAO"],
   [/\bCOMUN1CACAO\b/g,"COMUNICACAO"],
+  [/\bLlCENCA\b/g,    "LICENCA"],
+  [/\bS0FTWARE\b/g,   "SOFTWARE"],
+  [/\bANTIV1RUS\b/g,  "ANTIVIRUS"],
+  [/\bNOTEB00K\b/g,   "NOTEBOOK"],
+];
+
+const SERV_TOKENS_REMOVER = new Set([
+  "CANTOR", "SETOR", "CUSTO", "INICIO", "OBRA", "TAREFA",
+  "APROVADO", "VISTO", "ASSINATURA", "DATA", "REVISAO",
+  "GERENTE", "SUPERVISOR", "COORDENADOR", "DIRETOR",
+]);
+
+const SERV_BLOCKLIST_LINHAS = [
+  "ASSINATURA", "APROVADO", "VISTO", "CNPJ", "CPF",
+  "MATRICULA", "CARGO", "SOLICITANTE:", "REVISAO",
+  "DATA DE", "DATA:", "NECESSIDADE", "SETOR DE CUSTO", "SETOR:",
+  "TAREFA", "OBRA", "ENDERE", "NUMERO DO PEDIDO",
+  "N DO PEDIDO", "CUSTO:", "VALOR", "R$", "CONTRATO",
 ];
 
 /**
- * Limpa o objeto de Requisição de Serviço:
- * - corrige typos de OCR por dicionário
- * - remove datas e números isolados
- * - remove palavras sem vogal (lixo de OCR)
- * - remove tokens administrativos que contaminem o final
+ * Limpeza aprimorada do objeto de Serviço/Locações:
+ * – corrige OCR por dicionário expandido
+ * – remove datas em múltiplos formatos
+ * – remove tokens administrativos e palavras sem vogal (lixo OCR)
+ * – limita comprimento razoável (80 chars)
  */
-export function cleanServiceObject(texto: string): string {
+export function cleanServiceObjectFinal(texto: string): string {
   if (!texto) return "";
   let s = norm(texto);
 
-  // Aplica correções do dicionário
   for (const [re, fix] of CORRECOES_OCR) s = s.replace(re, fix);
 
-  // Remove datas (dd/mm/yyyy, dd-mm-yyyy, ddmmyyyy)
-  s = s.replace(/\b\d{2}[\/\-]\d{2}[\/\-]\d{2,4}\b/g, "");
-  s = s.replace(/\b\d{6,8}\b/g, ""); // sequências numéricas longas soltas
+  s = s.replace(/\b\d{2}[\/\-\.]\d{2}[\/\-\.]\d{2,4}\b/g, "");
+  s = s.replace(/\b\d{1,2}\s+DE\s+[A-Z]+\s+DE\s+\d{4}\b/g, "");
+  s = s.replace(/\b\d{6,8}\b/g, "");
 
-  // Remove tokens administrativos que possam ter sido arrastados
-  const BLOQUEIO_TOKENS = [
-    "CANTOR", "SETOR", "CUSTO", "INICIO", "OBRA", "TAREFA",
-    "APROVADO", "VISTO", "ASSINATURA", "DATA",
-  ];
   const tokens = s.split(/\s+/).filter((tok) => {
-    if (tok.length === 0) return false;
-    if (BLOQUEIO_TOKENS.includes(tok)) return false;
-    // Remove tokens sem nenhuma vogal (lixo de OCR como "BS", "NT", "ETS")
+    if (!tok) return false;
+    if (SERV_TOKENS_REMOVER.has(tok)) return false;
     if (tok.length > 2 && !/[AEIOU]/.test(tok)) return false;
     return true;
   });
 
-  const resultado = limparEspacos(tokens.join(" "));
-  return isValidObject(resultado) ? resultado : "";
+  s = limparEspacos(tokens.join(" "));
+  if (s.length > 80) s = s.slice(0, 80).replace(/\s+\S*$/, "").trim();
+
+  return isValidObject(s) ? s : "";
+}
+
+/** Alias de compatibilidade — delega para cleanServiceObjectFinal. */
+export function cleanServiceObject(texto: string): string {
+  return cleanServiceObjectFinal(texto);
+}
+
+/**
+ * Resumo semântico do objeto da Requisição de Serviço / Locações.
+ * Prioridade: DESCRIÇÃO (seção/label) → Detalhamento → OBJETO/FINALIDADE.
+ */
+export function summarizeServiceRequestObject(texto: string): string {
+  // 1ª: seção DESCRIÇÃO DO SERVIÇO
+  const blocoDesc = extrairBloco(
+    texto,
+    /DESCRI[CÇ][AÃ]O\s*(?:DO\s*SERVICO|DOS?\s*SERVICOS?|:)?/
+  );
+  if (blocoDesc.trim().length > 3) {
+    for (const l of blocoDesc.split(/\n/)) {
+      const ln = norm(l).trim();
+      if (ln.length < 5) continue;
+      if (SERV_BLOCKLIST_LINHAS.some((b) => ln.includes(b))) continue;
+      const cleaned = cleanServiceObjectFinal(ln);
+      if (cleaned.length >= 5) return cleaned;
+    }
+  }
+
+  // 2ª: campo DESCRIÇÃO (label direto)
+  const vDescLabel = valorAposLabel(texto, /DESCRI[CÇ][AÃ]O\s*[:\-–]/);
+  if (vDescLabel.length > 4) {
+    const cleaned = cleanServiceObjectFinal(vDescLabel);
+    if (cleaned.length >= 5 && isValidObject(cleaned)) return cleaned;
+  }
+
+  // 3ª: Detalhamento do Serviço (label direto)
+  const vDet = valorAposLabel(texto, /DETALHAMENTO\s+DO\s+SERVICO\s*[:\-–]?/);
+  if (vDet.length > 4) {
+    const cleaned = cleanServiceObjectFinal(vDet);
+    if (cleaned.length >= 5 && isValidObject(cleaned)) return cleaned;
+  }
+
+  // 4ª: bloco Detalhamento (seção)
+  const blocoDetalhe = extrairBloco(texto, /DETALHAMENTO\s+DO\s+SERVICO/);
+  if (blocoDetalhe.trim().length > 3) {
+    for (const l of blocoDetalhe.split(/\n/)) {
+      const ln = norm(l).trim();
+      if (ln.length < 5) continue;
+      if (SERV_BLOCKLIST_LINHAS.some((b) => ln.includes(b))) continue;
+      const cleaned = cleanServiceObjectFinal(ln);
+      if (cleaned.length >= 5 && isValidObject(cleaned)) return cleaned;
+    }
+  }
+
+  // 5ª: campo OBJETO / FINALIDADE
+  const vObj = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
+  if (vObj.length > 3) {
+    const cleaned = cleanServiceObjectFinal(vObj);
+    if (cleaned.length >= 5 && isValidObject(cleaned)) return cleaned;
+  }
+
+  return "";
 }
 
 /* ═══════════════════════════════════════════════
@@ -694,105 +827,14 @@ const REJEITAR_OBJETO = [
   "MATRICULA", "CARGO", "RODAPE", "INSTRUCAO", "PREENCHIMENTO",
 ];
 
-/** Campos administrativos que NUNCA são o objeto do serviço. */
-const REJEITAR_OBJETO_SERVICO = [
-  ...REJEITAR_OBJETO,
-  "DATA DE NECESSIDADE", "NECESSIDADE NA OBRA", "SETOR DE CUSTOS",
-  "TAREFA", "OBRA INICIO", "OBRA FIM", "INICIO SETOR", "CUSTO",
-  "ENDERE", "SOLICITACAO", "NUMERO DO PEDIDO", "N DO PEDIDO",
-];
-
-/** Extrai o objeto de Requisição de Materiais. Prioriza campo EQUIPAMENTO. */
+/** Extrai o objeto de Requisição de Materiais. Delega para summarizeMaterialRequestObject. */
 export function extractObjectFromMaterialRequest(texto: string): string {
-  // 1ª: campo "EQUIPAMENTO:" logo no cabeçalho estruturado
-  const vEq = valorAposLabel(
-    texto,
-    /(?:^|\n)\s*EQUIPAMENTO\s*[:\-–]/
-  );
-  if (vEq.length > 3 && isValidObject(vEq)) return limparEspacos(norm(vEq));
-
-  // 2ª: bloco "EQUIPAMENTO" (seção)
-  const blocoEq = extrairBloco(texto, /^EQUIPAMENTO\s*[:\-–]?$/);
-  if (blocoEq.trim().length > 3) {
-    const linha = blocoEq
-      .split(/\n/)
-      .find((l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => l.toUpperCase().includes(r)));
-    if (linha && isValidObject(linha)) return limparEspacos(norm(linha));
-  }
-
-  // 3ª: coluna "DESCRIÇÃO DOS MATERIAIS" ou "DESCRIÇÃO"
-  const blocoDesc = extrairBloco(
-    texto,
-    /DESCRI[CÇ][AÃ]O\s*(?:DOS?\s*MATERIAIS?|:)?/
-  );
-  if (blocoDesc.trim().length > 3) {
-    // Preferir linhas com palavras-chave semânticas
-    const keywords = ["BATERIA", "NOBREAK", "ESTABILIZADOR", "FERRAMENTA",
-      "CABO", "FONTE", "IMPRESSORA", "TECLADO", "MOUSE", "HD", "MEMORIA",
-      "DISCO", "PLACA", "SERVIDOR", "SWITCH", "ROTEADOR", "MODEM"];
-    const linhas = blocoDesc.split(/\n/);
-    const comKeyword = linhas.find((l) =>
-      keywords.some((k) => norm(l).includes(k)) &&
-      !REJEITAR_OBJETO.some((r) => norm(l).includes(r))
-    );
-    if (comKeyword && isValidObject(comKeyword)) return limparEspacos(norm(comKeyword));
-
-    const qualquer = linhas.find(
-      (l) => l.trim().length >= 5 && !REJEITAR_OBJETO.some((r) => norm(l).includes(r))
-    );
-    if (qualquer && isValidObject(qualquer)) return limparEspacos(norm(qualquer));
-  }
-
-  // 4ª: campo genérico OBJETO/FINALIDADE
-  const vObj = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
-  if (vObj.length > 3 && isValidObject(vObj)) return limparEspacos(norm(vObj));
-
-  return "";
+  return summarizeMaterialRequestObject(texto);
 }
 
-/** Extrai o objeto de Requisição de Serviço / Locações. Prioriza coluna DESCRIÇÃO. */
+/** Extrai o objeto de Requisição de Serviço / Locações. Delega para summarizeServiceRequestObject. */
 export function extractObjectFromServiceRequest(texto: string): string {
-  // 1ª: coluna "DESCRIÇÃO" (do serviço)
-  const blocoDesc = extrairBloco(
-    texto,
-    /DESCRI[CÇ][AÃ]O\s*(?:DO\s*SERVICO|DOS?\s*SERVICOS?|:)?/
-  );
-  if (blocoDesc.trim().length > 3) {
-    const linhas = blocoDesc.split(/\n/);
-    for (const l of linhas) {
-      const ln = norm(l).trim();
-      if (
-        ln.length >= 5 &&
-        isValidObject(ln) &&
-        !REJEITAR_OBJETO_SERVICO.some((r) => ln.includes(r))
-      )
-        return limparEspacos(ln);
-    }
-  }
-
-  // 2ª: bloco "Detalhamento do Serviço"
-  const vDet = valorAposLabel(texto, /DETALHAMENTO\s+DO\s+SERVICO\s*[:\-–]?/);
-  if (vDet.length > 4 && isValidObject(vDet) &&
-      !REJEITAR_OBJETO_SERVICO.some((r) => norm(vDet).includes(r)))
-    return limparEspacos(norm(vDet));
-
-  const blocoDetalhe = extrairBloco(texto, /DETALHAMENTO\s+DO\s+SERVICO/);
-  if (blocoDetalhe.trim().length > 3) {
-    const l = blocoDetalhe.split(/\n/).find(
-      (x) => x.trim().length >= 5 &&
-        isValidObject(x) &&
-        !REJEITAR_OBJETO_SERVICO.some((r) => norm(x).includes(r))
-    );
-    if (l) return limparEspacos(norm(l));
-  }
-
-  // 3ª: campo genérico OBJETO
-  const vObj = valorAposLabel(texto, /(?:OBJETO|FINALIDADE)\s*[:\-–]/);
-  if (vObj.length > 3 && isValidObject(vObj) &&
-      !REJEITAR_OBJETO_SERVICO.some((r) => norm(vObj).includes(r)))
-    return limparEspacos(norm(vObj));
-
-  return "";
+  return summarizeServiceRequestObject(texto);
 }
 
 /** Legado — mantido para compatibilidade. Internamente despacha para as funções específicas. */
