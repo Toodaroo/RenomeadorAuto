@@ -275,6 +275,72 @@ export function extrairNomeRadioLocal(pages: string[]): string | null {
 }
 
 /* ─────────────────────────────────────────────────────────────
+   normalizeClaroMonth
+   Converte qualquer representação de mês/ano retornada pela IA
+   para o formato obrigatório MMYYYY (6 dígitos).
+   Aceita: "FEV2026", "FE2026", "FEVEREIRO2026", "FEV/2026",
+           "02/2026", "022026" (já correto), etc.
+───────────────────────────────────────────────────────────── */
+const CLARO_MONTH_MAP: Record<string, string> = {
+  JAN: "01", FEV: "02", MAR: "03", ABR: "04",
+  MAI: "05", JUN: "06", JUL: "07", AGO: "08",
+  SET: "09", OUT: "10", NOV: "11", DEZ: "12",
+  JANEIRO: "01", FEVEREIRO: "02", MARCO: "03", MARÇO: "03",
+  ABRIL: "04", MAIO: "05", JUNHO: "06", JULHO: "07",
+  AGOSTO: "08", SETEMBRO: "09", OUTUBRO: "10",
+  NOVEMBRO: "11", DEZEMBRO: "12",
+  JA: "01", FE: "02", MA: "03", AB: "04",
+  MI: "05", JO: "06", JL: "07", AG: "08",
+  SE: "09", OU: "10", NO: "11", DE: "12",
+};
+
+export function normalizeClaroMonth(raw: string): string {
+  const v = raw.trim().toUpperCase().replace(/[\s\-/]/g, "");
+
+  if (/^\d{6}$/.test(v)) return v;
+
+  if (/^\d{1,2}\d{4}$/.test(v)) {
+    const mm = v.slice(0, v.length - 4).padStart(2, "0");
+    const yyyy = v.slice(-4);
+    if (parseInt(mm) >= 1 && parseInt(mm) <= 12) return `${mm}${yyyy}`;
+  }
+
+  const yearMatch = v.match(/(\d{4})$/);
+  if (!yearMatch) return "";
+  const yyyy = yearMatch[1]!;
+  const prefix = v.slice(0, v.length - 4);
+
+  for (const [key, num] of Object.entries(CLARO_MONTH_MAP)) {
+    if (prefix === key || prefix.startsWith(key)) {
+      return `${num}${yyyy}`;
+    }
+  }
+
+  return "";
+}
+
+/* ─────────────────────────────────────────────────────────────
+   normalizeClaroCode
+   Remove o prefixo "003/" ou "003" colado pelo OCR/IA do código
+   da conta Claro. Códigos úteis têm 9 dígitos.
+   Aceita: "003/406077330", "003406077330", "406077330"
+───────────────────────────────────────────────────────────── */
+export function normalizeClaroCode(raw: string): string {
+  const v = raw.trim().replace(/[\s/\-]/g, "");
+
+  if (/^\d{9}$/.test(v)) return v;
+
+  if (/^003\d{9}$/.test(v)) return v.slice(3);
+
+  if (/^003\d{6,12}$/.test(v)) return v.slice(3);
+
+  const m = v.match(/^(?:003)?(\d{6,12})$/);
+  if (m) return m[1]!;
+
+  return v;
+}
+
+/* ─────────────────────────────────────────────────────────────
    normalizeAiExtraction
    Ponto de entrada principal: recebe o resultado bruto da IA
    e aplica normalização específica para cada tipo de documento.
@@ -327,9 +393,17 @@ export function normalizeAiExtraction(
       return aiResult;
     }
 
-    case "contas-claro":
-      /* OCR local já é confiável para faturas digitais; IA pode confirmar/corrigir */
-      return aiResult;
+    case "contas-claro": {
+      const objectRaw = aiResult.object ?? "";
+      const codigoRaw = aiResult.pats[0] ?? "";
+      const competenciaNorm = normalizeClaroMonth(objectRaw);
+      const codigoNorm = normalizeClaroCode(codigoRaw);
+      return {
+        ...aiResult,
+        object: competenciaNorm || objectRaw,
+        pats: codigoNorm ? [codigoNorm, ...aiResult.pats.slice(1)] : aiResult.pats,
+      };
+    }
 
     case "nelmac": {
       /* Fallback local para o nome do colaborador (mesmos rótulos do rádio) */

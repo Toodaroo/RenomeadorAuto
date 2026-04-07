@@ -416,9 +416,6 @@ function extrairCodigoDeTexto(t: string): string {
   const m2 = /\b003\s*[/\-]\s*(\d{6,12})\b/.exec(t);
   if (m2) return m2[1]!.trim();
 
-  const m3 = /NET\s+SERVICOS\s+003(\d{6,12})/.exec(t);
-  if (m3) return m3[1]!.trim();
-
   return "";
 }
 

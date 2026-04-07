@@ -1,0 +1,123 @@
+Corrija somente a normalizacao final das Contas da Claro. Nao mexa em mais nada.
+
+IMPORTANTE
+
+Nao leia o projeto inteiro
+Analise apenas os arquivos ligados a:
+parser/classificador da Claro
+normalizacao de competencia
+normalizacao de codigo
+geracao do nome final
+Faca a menor alteracao possivel
+Nao refatore fora do escopo
+Nao mexa em UI, tema, login, preview, downloads, IA, memoria ou telemetria
+
+PROBLEMA
+O sistema ja identifica a conta da Claro, mas esta preenchendo fora do padrao correto:
+
+competencia sai como FE2026
+codigo sai como 003406077330
+isso quebra a validacao e a nomenclatura final
+
+PADRAO CORRETO
+
+competencia deve ser sempre MMYYYY com 6 digitos
+codigo deve remover o prefixo 003/
+
+EXEMPLO REAL CORRETO
+
+Codigo 003/406077330 => 406077330
+Mes Referencia Fevereiro/2026 => 022026
+nome final => 022026 - 406077330.pdf
+
+REGRAS OBRIGATORIAS
+
+COMPETENCIA
+Aceitar:
+Fevereiro/2026
+Mes Referencia Fevereiro/2026
+Mes: Fevereiro/2026
+
+Converter para:
+
+Janeiro => 01
+Fevereiro => 02
+Marco ou Março => 03
+Abril => 04
+Maio => 05
+Junho => 06
+Julho => 07
+Agosto => 08
+Setembro => 09
+Outubro => 10
+Novembro => 11
+Dezembro => 12
+
+Formato final obrigatorio:
+MMYYYY
+
+IMPORTANTE:
+
+nunca retornar FE2026
+nunca retornar nome abreviado do mes
+sempre retornar 6 digitos
+CODIGO
+Aceitar:
+003/406077330
+003/407578308
+003/408689782
+003/409098141
+003/406784788
+
+Converter para:
+
+406077330
+407578308
+408689782
+409098141
+406784788
+
+IMPORTANTE:
+
+remover prefixo 003/
+se o OCR colar tudo como 003406077330, remover o prefixo 003 mesmo assim
+manter so o codigo final util
+nao deixar barras, espacos ou prefixos no valor final
+NOME FINAL
+Formato obrigatorio:
+MMYYYY - CODIGO
+
+Exemplo:
+022026 - 406077330.pdf
+
+IMPLEMENTACAO
+
+corrigir apenas a camada final de normalizacao da Claro
+criar ou ajustar apenas funcoes como:
+normalizeClaroMonth()
+normalizeClaroCode()
+buildClaroFilename()
+
+VALIDACOES
+
+competencia deve validar exatamente 6 digitos
+codigo final nao pode comecar com 003
+se a extracao vier como FE2026 ou 003406077330, normalizar antes de preencher o formulario
+aplicar essa correcao para este caso e para os proximos da Claro
+
+NAO ALTERAR
+
+UI
+tema
+login
+preview
+downloads
+memoria da IA
+telemetria
+outros tipos documentais
+
+SAIDA
+
+mostre apenas arquivos alterados
+resumo curto do que mudou
+revise build
