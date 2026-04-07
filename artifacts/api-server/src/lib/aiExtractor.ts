@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { logger } from "./logger";
 import { getExamples, type ApprovedExample } from "./examplesStore";
+import { logAiUsage, estimateAiCost } from "./usageTracker";
 
 const AI_TIMEOUT_MS = 30_000;
 
@@ -240,6 +241,12 @@ function isModelError(err: unknown): boolean {
   );
 }
 
+interface ModelCallResult {
+  extracted: Omit<AiExtractionResult, "usedModel">;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 async function callModel(
   client: OpenAI,
   model: string,
@@ -247,7 +254,7 @@ async function callModel(
   userPrompt: string,
   signal: AbortSignal,
   pageImages?: string[]
-): Promise<Omit<AiExtractionResult, "usedModel">> {
+): Promise<ModelCallResult> {
   /* Monta conteúdo do usuário: texto + imagens opcionais */
   type ContentPart =
     | { type: "input_text"; text: string }
@@ -286,6 +293,9 @@ async function callModel(
     { signal }
   );
 
+  const inputTokens = (response.usage as { input_tokens?: number } | null)?.input_tokens ?? 0;
+  const outputTokens = (response.usage as { output_tokens?: number } | null)?.output_tokens ?? 0;
+
   const raw = response.output_text;
   if (!raw) throw new Error("IA retornou resposta vazia.");
 
@@ -300,7 +310,7 @@ async function callModel(
     throw new Error("Resposta da IA não corresponde ao schema esperado.");
   }
 
-  return parsed;
+  return { extracted: parsed, inputTokens, outputTokens };
 }
 
 export function isAiSupportedType(docType: string): boolean {
@@ -351,34 +361,67 @@ export async function extractWithAi(
 
     /* Tenta com o modelo primário */
     try {
-      const raw = await callModel(client, primary, systemPrompt, userPrompt, controller.signal, input.pageImages);
+      const { extracted, inputTokens, outputTokens } = await callModel(
+        client, primary, systemPrompt, userPrompt, controller.signal, input.pageImages
+      );
       const result = {
-        ...raw,
-        pats: limparIdentificadores(raw.pats),
-        nelmacs: limparIdentificadores(raw.nelmacs),
-        series: limparIdentificadores(raw.series),
-        imeis: limparIdentificadores(raw.imeis),
+        ...extracted,
+        pats: limparIdentificadores(extracted.pats),
+        nelmacs: limparIdentificadores(extracted.nelmacs),
+        series: limparIdentificadores(extracted.series),
+        imeis: limparIdentificadores(extracted.imeis),
       };
-      logger.info({ docType: input.docType, model: primary, reviewNeeded: result.reviewNeeded, result }, "IA concluída");
+      logAiUsage({
+        ts: new Date().toISOString(),
+        docType: input.docType,
+        model: primary,
+        inputTokens,
+        outputTokens,
+        estimatedCostUsd: estimateAiCost(primary, inputTokens, outputTokens),
+        status: "ok",
+      });
+      logger.info({ docType: input.docType, model: primary, reviewNeeded: result.reviewNeeded, inputTokens, outputTokens, result }, "IA concluída");
       return { ...result, usedModel: primary };
     } catch (primaryErr) {
       /* Fallback apenas se o erro for de modelo (não de quota/auth/timeout) */
-      if (!isModelError(primaryErr)) throw primaryErr;
+      if (!isModelError(primaryErr)) {
+        logAiUsage({
+          ts: new Date().toISOString(),
+          docType: input.docType,
+          model: primary,
+          inputTokens: 0,
+          outputTokens: 0,
+          estimatedCostUsd: 0,
+          status: "error",
+        });
+        throw primaryErr;
+      }
 
       logger.warn(
         { docType: input.docType, primaryModel: primary, fallbackModel: fallback, err: primaryErr },
         "Modelo primário indisponível — usando fallback"
       );
 
-      const rawFallback = await callModel(client, fallback, systemPrompt, userPrompt, controller.signal, input.pageImages);
+      const { extracted: extFallback, inputTokens: inFb, outputTokens: outFb } = await callModel(
+        client, fallback, systemPrompt, userPrompt, controller.signal, input.pageImages
+      );
       const resultFallback = {
-        ...rawFallback,
-        pats: limparIdentificadores(rawFallback.pats),
-        nelmacs: limparIdentificadores(rawFallback.nelmacs),
-        series: limparIdentificadores(rawFallback.series),
-        imeis: limparIdentificadores(rawFallback.imeis),
+        ...extFallback,
+        pats: limparIdentificadores(extFallback.pats),
+        nelmacs: limparIdentificadores(extFallback.nelmacs),
+        series: limparIdentificadores(extFallback.series),
+        imeis: limparIdentificadores(extFallback.imeis),
       };
-      logger.info({ docType: input.docType, model: fallback, reviewNeeded: resultFallback.reviewNeeded }, "IA concluída (fallback)");
+      logAiUsage({
+        ts: new Date().toISOString(),
+        docType: input.docType,
+        model: fallback,
+        inputTokens: inFb,
+        outputTokens: outFb,
+        estimatedCostUsd: estimateAiCost(fallback, inFb, outFb),
+        status: "fallback",
+      });
+      logger.info({ docType: input.docType, model: fallback, reviewNeeded: resultFallback.reviewNeeded, inputTokens: inFb, outputTokens: outFb }, "IA concluída (fallback)");
       return { ...resultFallback, usedModel: fallback };
     }
   } finally {
