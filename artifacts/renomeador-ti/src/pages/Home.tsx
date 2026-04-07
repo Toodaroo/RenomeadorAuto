@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { useArquivos } from "@/hooks/useArquivos";
 import type { DocumentType, FormularioData } from "@/types/document";
 import { DropZone } from "@/components/DropZone";
 import { CardArquivo } from "@/components/CardArquivo";
 import { EstadoVazio } from "@/components/EstadoVazio";
-import { CheckCircle, Loader2, Wand2 } from "lucide-react";
+import { CheckCircle, Download, Loader2, Wand2 } from "lucide-react";
 import { gerarNomeFinal } from "@/lib/geradorNome";
+import { baixarTudoZip } from "@/lib/download";
 
 export function Home() {
   const {
@@ -20,9 +22,26 @@ export function Home() {
     progressoTodos,
   } = useArquivos();
 
+  const [gerandoZip, setGerandoZip] = useState(false);
+
   const prontos = arquivos.filter((a) =>
     gerarNomeFinal(a.formulario, a.extensao).valido
   ).length;
+
+  async function handleBaixarTudo() {
+    if (gerandoZip) return;
+    const validos = arquivos
+      .map((a) => ({ arquivo: a.arquivo, resultado: gerarNomeFinal(a.formulario, a.extensao) }))
+      .filter(({ resultado }) => resultado.valido)
+      .map(({ arquivo, resultado }) => ({ arquivo, nomeNovo: resultado.nome }));
+    if (validos.length === 0) return;
+    setGerandoZip(true);
+    try {
+      await baixarTudoZip(validos);
+    } finally {
+      setGerandoZip(false);
+    }
+  }
 
   const pendentes = arquivos.filter(
     (a) => a.ocrStatus !== "pronto" && a.ocrStatus !== "processando"
@@ -56,9 +75,31 @@ export function Home() {
               {arquivos.length} arquivo{arquivos.length !== 1 ? "s" : ""}
             </span>
             {prontos > 0 && (
-              <div className="flex items-center gap-1.5 text-sm text-success font-medium">
-                <CheckCircle className="h-4 w-4" />
-                {prontos} pronto{prontos !== 1 ? "s" : ""}
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 text-sm text-success font-medium">
+                  <CheckCircle className="h-4 w-4" />
+                  {prontos} pronto{prontos !== 1 ? "s" : ""}
+                </div>
+                <button
+                  onClick={handleBaixarTudo}
+                  disabled={gerandoZip}
+                  aria-label="Baixar todos os arquivos válidos em ZIP"
+                  className={`
+                    flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
+                    border transition-all duration-200
+                    ${gerandoZip
+                      ? "border-success/30 bg-success/5 text-success cursor-not-allowed"
+                      : "border-success/30 bg-success/5 text-success hover:bg-success/10 hover:border-success/50"
+                    }
+                  `}
+                >
+                  {gerandoZip ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {gerandoZip ? "Gerando ZIP..." : "Baixar tudo"}
+                </button>
               </div>
             )}
           </div>
