@@ -535,9 +535,9 @@ export function normalizePhoneLine(raw: string): string {
 export function extractLinha(texto: string): string {
   const t = norm(texto);
 
-  // 1ª: próximo a rótulos de LINHA/CHIP/TELEFONE
+  // 1ª: próximo a rótulos de LINHA/CHIP/TELEFONE — permite operadora (VIVO, TIM…) entre o rótulo e o número
   const reLabeled =
-    /(?:LINHA|CHIP|NUMERO\s+DO\s+(?:CHIP|CELULAR|TELEFONE)|TELEFONE\s+MOVEL)\s*[:\-–]?\s*([\d\s\(\)\-\.]{10,25})/g;
+    /(?:LINHA(?:\s+(?:CHIP|MOVEL|TELEFONICA))?|CHIP|NUMERO\s+DO\s+(?:CHIP|CELULAR|TELEFONE)|TELEFONE(?:\s+MOVEL)?)\b[^0-9(\n]{0,30}(\(?\d[\d\s\(\)\-\.]{8,23})/g;
   let m: RegExpExecArray | null;
   while ((m = reLabeled.exec(t)) !== null) {
     const d = normalizePhoneLine(m[1]!);
@@ -911,9 +911,9 @@ export function extractIdentificadores(texto: string): Identificador[] {
   const reImei = /IMEI\s*[:\-–]?\s*(\d{10,20})/g;
   while ((m = reImei.exec(t)) !== null) adicionar("IMEI", m[1]!);
 
-  // LINHA telefônica
+  // LINHA telefônica — permite operadora (VIVO, TIM…) entre o rótulo e o número
   const reLinha =
-    /(?:LINHA|CHIP|NUMERO\s+DO\s+(?:CHIP|CELULAR|TELEFONE))\s*[:\-–]?\s*([\d\s\(\)\-\.]{10,25})/g;
+    /(?:LINHA(?:\s+(?:CHIP|MOVEL|TELEFONICA))?|CHIP|NUMERO\s+DO\s+(?:CHIP|CELULAR|TELEFONE)|TELEFONE(?:\s+MOVEL)?)\b[^0-9(\n]{0,30}(\(?\d[\d\s\(\)\-\.]{8,23})/g;
   while ((m = reLinha.exec(t)) !== null) {
     const d = normalizePhoneLine(m[1]!);
     if (d) adicionar("LINHA", d);

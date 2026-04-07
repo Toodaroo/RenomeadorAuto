@@ -1,0 +1,84 @@
+Corrija SOMENTE o reconhecimento e a nomenclatura do identificador LINHA. Não mexa em mais nada.
+
+IMPORTANTE:
+- Não leia o projeto inteiro.
+- Analise apenas os arquivos ligados a:
+  - extração de identificadores
+  - normalização
+  - geração do nome final
+  - devolução/celular
+- Faça a menor alteração possível.
+- Não refatore fora do escopo.
+- Não mexa em UI, tema, login, preview PDF, downloads, botão baixar tudo, memória da IA ou telemetria.
+
+PROBLEMA:
+A opção LINHA foi criada, mas o sistema:
+1. não reconhece corretamente o número da linha
+2. não adiciona LINHA na nomenclatura final do documento
+
+CASO REAL:
+No documento pode aparecer algo como:
+- LINHA CHIP VIVO: (11) 9-1947-6323
+
+O resultado correto deve ser:
+- tipo identificador: LINHA
+- valor normalizado: 11919476323
+
+E no nome final, quando houver linha válida, ela deve entrar como:
+- LINHA 11919476323
+
+OBJETIVO:
+Fazer o sistema extrair, normalizar, classificar e incluir LINHA no nome final quando esse dado existir em documentos compatíveis.
+
+REGRAS DE EXTRAÇÃO:
+- reconhecer padrões como:
+  - LINHA CHIP VIVO: (11) 9-1947-6323
+  - LINHA: (11) 91947-6323
+  - CHIP: 11 91947-6323
+  - TELEFONE: 11 919476323
+- capturar apenas o número
+- ignorar operadora e palavras como VIVO, TIM, CLARO, OI, CHIP
+
+REGRAS DE NORMALIZAÇÃO:
+- remover parênteses
+- remover hífens
+- remover espaços
+- manter apenas números
+- exemplo:
+  (11) 9-1947-6323 => 11919476323
+
+REGRAS DE CLASSIFICAÇÃO:
+- se o valor tiver padrão de telefone brasileiro válido, classificar como LINHA
+- não confundir com IMEI
+- não confundir com PAT
+- não confundir com SÉRIE
+- não tratar LINHA como texto livre
+
+REGRAS DE NOMENCLATURA:
+Quando houver LINHA válida em documentos compatíveis, incluir no nome final como:
+- LINHA {numero}
+
+Exemplo esperado:
+TERMO DE DEVOLUÇÃO - JULIANA DOS SANTOS FRUTUOSO - PAT1213 - PAT845 - IMEI 358302238520579 - LINHA 11919476323
+
+TIPOS ONDE ISSO MAIS IMPORTA:
+- devolucao
+- celular
+
+IMPLEMENTAÇÃO:
+- alterar apenas a menor quantidade de arquivos possível
+- criar ou ajustar funções como:
+  - extractPhoneLine()
+  - normalizePhoneLine()
+  - classifyLineIdentifier()
+  - includeLineInFilename()
+
+VALIDAÇÕES:
+- se houver LINHA no documento e o sistema conseguir extrair, ela deve aparecer no formulário e no nome final
+- se não houver linha válida, não inventar valor
+- deduplicar se aparecer repetida
+
+SAÍDA:
+- mostre apenas arquivos alterados
+- resumo curto do que mudou
+- revise build
