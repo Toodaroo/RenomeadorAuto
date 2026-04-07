@@ -83,21 +83,31 @@ export function classificarDocumento(texto: string): ResultadoClassificacao {
     const sinaisFortes = conta(t, [
       "CLARO S.A",
       "CLARO SA",
+      "CLARO NXT",
       "TELECOMUNICACOES",
       "TELECOMUNICAÇÕES",
       "CODIGO NET",
       "MES REFERENCIA",
       "MES DE REFERENCIA",
+      "NET SERVICOS",
+      "NOTA FISCAL DE SERVICOS DE COMUNICACAO",
+      "IDENTIFICACAO PARA DEBITO",
       "NOTA FISCAL CLARO",
       "FATURA CLARO",
     ]);
-    const sinaisMedios = conta(t, ["CLARO", "FATURA", "CODIGO", "MES:"]);
+    const sinaisMedios = conta(t, [
+      "CLARO", "FATURA", "CODIGO", "MES:", "VENCIMENTO", "BOLETO BANCARIO", "CLIENTE",
+    ]);
     const score =
       sinaisFortes * 35 +
       sinaisMedios * 10 +
-      scoreZonas(zonas, ["CLARO", "CODIGO NET", "MES REFERENCIA"]);
+      scoreZonas(zonas, ["CLARO", "CODIGO NET", "MES REFERENCIA", "NET SERVICOS"]);
 
-    if (sinaisFortes >= 1 || (sinaisMedios >= 2 && t.includes("CODIGO"))) {
+    if (
+      sinaisFortes >= 1 ||
+      (sinaisMedios >= 3 && t.includes("CLARO")) ||
+      (sinaisMedios >= 2 && t.includes("NET SERVICOS"))
+    ) {
       scores.push(["contas-claro", score, "fatura Claro detectada"]);
     }
   }

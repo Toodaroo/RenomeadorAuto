@@ -357,47 +357,94 @@ const MESES_PT: Record<string, string> = {
   NOVEMBRO: "11", DEZEMBRO: "12",
 };
 
-export function extractClaroFields(texto: string): {
-  competencia: string;
-  codigo: string;
-} {
-  const t = norm(texto);
-  const linhas = t.split(/\n/);
+const CLARO_SINAIS_ALTOS = [
+  "CODIGO NET", "MES REFERENCIA", "NET SERVICOS", "IDENTIFICACAO PARA DEBITO",
+  "NOTA FISCAL DE SERVICOS DE COMUNICACAO", "CLARO NXT", "BOLETO BANCARIO",
+  "CLIENTE", "VENCIMENTO", "CODIGO", "MES:",
+];
+const CLARO_SINAIS_BAIXOS = [
+  "MINHA CLARO", "BAIXE", "APLICATIVO", "GOOGLE PLAY", "APP STORE",
+  "QR CODE", "WHATSAPP", "FUTEBOL", "BENEFICIO", "PROPAGANDA",
+];
 
-  /* ── competência ── */
-  let competencia = "";
+/**
+ * Dá um score a uma página para determinar quão útil ela é para extrair
+ * dados de uma conta Claro. Páginas promocionais recebem score negativo.
+ */
+function scoreClaroPage(pagina: string): number {
+  const t = norm(pagina);
+  let score = 0;
+  for (const sinal of CLARO_SINAIS_ALTOS) {
+    if (t.includes(sinal)) score += 10;
+  }
+  for (const sinal of CLARO_SINAIS_BAIXOS) {
+    if (t.includes(sinal)) score -= 8;
+  }
+  return score;
+}
+
+function extrairCompetenciaDeTexto(t: string, textoOriginal: string): string {
   const reMes =
-    /\b(JANEIRO|FEVEREIRO|MARCO|MARÇO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b\s*[/\-DE\s]+\s*(20\d{2})/i;
+    /\b(JANEIRO|FEVEREIRO|MARCO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\b\s*[/\-DE\s]+\s*(20\d{2})/i;
 
-  // Priorizar linhas próximas ao label
-  const lsMes = linhasAposLabel(texto, /MES\s*(?:REFERENCIA|DE\s*REFERENCIA|:)/, 2);
+  const lsMes = linhasAposLabel(textoOriginal, /MES\s*(?:REFERENCIA|DE\s*REFERENCIA|:)/, 2);
   for (const l of lsMes) {
     const m = reMes.exec(norm(l));
     if (m) {
       const num = MESES_PT[norm(m[1]!)];
-      if (num) { competencia = `${num}${m[2]!}`; break; }
+      if (num) return `${num}${m[2]!}`;
     }
-  }
-  if (!competencia) {
-    const m = reMes.exec(t);
-    if (m) {
-      const num = MESES_PT[norm(m[1]!)];
-      if (num) competencia = `${num}${m[2]!}`;
-    }
-  }
-  if (!competencia) {
-    const m2 = /\b(0[1-9]|1[0-2])\s*[/\-]\s*(20\d{2})\b/.exec(t);
-    if (m2) competencia = `${m2[1]!}${m2[2]!}`;
   }
 
-  /* ── código ── */
+  const m = reMes.exec(t);
+  if (m) {
+    const num = MESES_PT[norm(m[1]!)];
+    if (num) return `${num}${m[2]!}`;
+  }
+
+  const m2 = /\b(0[1-9]|1[0-2])\s*[/\-]\s*(20\d{2})\b/.exec(t);
+  if (m2) return `${m2[1]!}${m2[2]!}`;
+
+  return "";
+}
+
+function extrairCodigoDeTexto(t: string): string {
+  const re = /C[OÓ]DIGO(?:\s*NET)?\s*[:\.\-–]?\s*(?:003\s*[/\-]\s*)?(\d{6,12})/i;
+  const m = re.exec(t);
+  if (m) return m[1]!.trim();
+
+  const m2 = /\b003\s*[/\-]\s*(\d{6,12})\b/.exec(t);
+  if (m2) return m2[1]!.trim();
+
+  const m3 = /NET\s+SERVICOS\s+003(\d{6,12})/.exec(t);
+  if (m3) return m3[1]!.trim();
+
+  return "";
+}
+
+/**
+ * Extrai campos da conta Claro analisando TODAS as páginas por score,
+ * escolhendo a melhor página como fonte principal de extração.
+ * Se código e competência estiverem em páginas diferentes, combina ambas.
+ */
+export function extractClaroFields(
+  paginasOuTexto: string[] | string
+): { competencia: string; codigo: string } {
+  const paginas: string[] =
+    Array.isArray(paginasOuTexto) ? paginasOuTexto : [paginasOuTexto];
+
+  const scored = paginas
+    .map((p, i) => ({ pagina: p, score: scoreClaroPage(p), idx: i }))
+    .sort((a, b) => b.score - a.score);
+
+  let competencia = "";
   let codigo = "";
-  // "003/406077330" → "406077330"
-  const m1 = /\b003\s*[/\-]\s*(\d{6,12})\b/.exec(t);
-  if (m1) { codigo = m1[1]!.trim(); }
-  if (!codigo) {
-    const m2 = /C[OÓ]DIGO\s*(?:NET)?\s*[:\-–]?\s*(?:003\s*[/\-]\s*)?(\d{6,12})/.exec(t);
-    if (m2) codigo = m2[1]!.trim();
+
+  for (const { pagina } of scored) {
+    const t = norm(pagina);
+    if (!competencia) competencia = extrairCompetenciaDeTexto(t, pagina);
+    if (!codigo) codigo = extrairCodigoDeTexto(t);
+    if (competencia && codigo) break;
   }
 
   return { competencia, codigo };
@@ -1103,7 +1150,7 @@ export function extractFieldsByTypePaged(
 
     /* ── Contas Claro ── */
     case "contas-claro": {
-      const { competencia, codigo } = extractClaroFields(textoCompleto);
+      const { competencia, codigo } = extractClaroFields(paginas);
       return { ...base, competencia, codigo } as Partial<FormularioData>;
     }
 

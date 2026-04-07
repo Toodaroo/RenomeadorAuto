@@ -1,0 +1,136 @@
+Corrija SOMENTE a identificação e extração das contas da Claro. Não mexa em mais nada.
+
+IMPORTANTE:
+- Não leia o projeto inteiro.
+- Analise apenas os arquivos relacionados a:
+  - classificação do tipo documental
+  - parser/extrator da Claro
+  - normalização
+  - geração do nome final
+- Faça a menor alteração possível.
+- Não refatore fora do escopo.
+- Não mexa em UI, tema, login, preview, downloads, memória da IA ou telemetria.
+
+PROBLEMA:
+O sistema está falhando com:
+“Tipo não identificado: nenhum padrão reconhecido”
+nas contas da Claro.
+
+CAUSA REAL:
+As contas da Claro não seguem sempre a mesma ordem de páginas.
+Em alguns arquivos:
+- a página 1 é só propaganda do app Minha Claro
+- os dados úteis ficam na página 2
+- a nota fiscal vem na página 4
+Em outros arquivos:
+- os dados úteis já aparecem na página 1
+- a propaganda fica na última página
+
+CORREÇÃO OBRIGATÓRIA:
+O parser da Claro deve analisar TODAS as páginas e escolher a melhor página de extração por score, em vez de depender da página 1.
+
+REGRAS DE CLASSIFICAÇÃO:
+Classificar como CONTA CLARO quando encontrar combinação forte de sinais como:
+- Claro
+- Código
+- Código NET
+- Cliente
+- Mês Referência
+- Mês:
+- Vencimento
+- Valor
+- Boleto Bancário
+- NET SERVICOS
+- Nota Fiscal de Serviços de Comunicação
+
+REGRAS IMPORTANTES:
+- páginas promocionais do app Minha Claro devem ter peso baixo ou ser ignoradas
+- não usar QR code, propaganda, futebol, WhatsApp da Claro ou textos comerciais como base de classificação
+- a classificação deve procurar a página mais útil, não a primeira página obrigatoriamente
+
+LÓGICA NOVA:
+1. rodar OCR/texto em todas as páginas
+2. dar score para cada página
+3. escolher a melhor página principal de extração
+4. se necessário, complementar com outra página
+5. extrair:
+   - código da conta
+   - mês referência
+6. gerar nome final
+
+COMO ESCOLHER A MELHOR PÁGINA:
+Dar peso alto para páginas que tenham:
+- Código ou Código NET
+- Cliente
+- Mês Referência ou Mês:
+- Vencimento
+- Valor
+- NET SERVICOS
+- Identificação para Débito
+- Nota Fiscal de Serviços de Comunicação
+
+Dar peso baixo para páginas que tenham:
+- Minha Claro
+- Baixe o aplicativo
+- QR code
+- propaganda
+- imagem promocional
+- WhatsApp oficial da Claro
+- resgate de benefícios
+
+REGRAS DE EXTRAÇÃO:
+1. Código
+Aceitar:
+- Código 003/407578308
+- Código NET: 003/408689782
+- Código: 003/409098141
+- Código: 003/406784788
+
+Normalizar para:
+- 407578308
+- 408689782
+- 409098141
+- 406784788
+
+Regex sugerida:
+/(?:C[ÓO]DIGO(?:\s*NET)?)[\s:.-]*(003\/)?(\d{6,12})/i
+
+2. Mês referência
+Aceitar:
+- Mês Referência Fevereiro/2026
+- Mês: Fevereiro/2026
+
+Converter:
+- Fevereiro/2026 => 032026
+
+Regex sugerida:
+/(?:M[ÊE]S(?:\s+REFER[ÊE]NCIA)?)[\s:.-]*(JANEIRO|FEVEREIRO|MARÇO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\s*\/\s*(20\d{2})/i
+
+FORMATO FINAL OBRIGATÓRIO:
+{MMYYYY} - {CODIGO_SEM_003/}
+
+Exemplos esperados:
+- 032026 - 407578308
+- 032026 - 408689782
+- 032026 - 409098141
+- 032026 - 406784788
+
+IMPLEMENTAÇÃO:
+- ajustar somente o parser/classificador da Claro
+- criar ou corrigir algo como:
+  - classifyClaroDocument()
+  - scoreClaroPages()
+  - extractClaroFields()
+  - normalizeClaroCode()
+  - normalizeClaroMonth()
+
+VALIDAÇÃO:
+- se a página 1 for só propaganda, não falhar
+- procurar dados na página 2, 3 ou 4 quando necessário
+- se encontrar código e mês em páginas diferentes, combinar os dois
+- não marcar “tipo não identificado” se houver sinais claros da Claro em qualquer página
+
+SAÍDA:
+- mostre apenas arquivos alterados
+- resumo curto do que mudou
+- revise build

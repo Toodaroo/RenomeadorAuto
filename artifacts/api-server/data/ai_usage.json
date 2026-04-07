@@ -160,5 +160,23 @@
     "outputTokens": 64,
     "estimatedCostUsd": 0.0004106,
     "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:43:37.640Z",
+    "docType": "nfe",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2892,
+    "outputTokens": 97,
+    "estimatedCostUsd": 0.000328,
+    "status": "ok"
+  },
+  {
+    "ts": "2026-04-07T14:44:02.292Z",
+    "docType": "requisicao-materiais",
+    "model": "gpt-5.4-nano",
+    "inputTokens": 2215,
+    "outputTokens": 78,
+    "estimatedCostUsd": 0.00025269999999999996,
+    "status": "ok"
   }
 ]
