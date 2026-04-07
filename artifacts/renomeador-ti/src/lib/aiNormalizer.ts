@@ -172,6 +172,58 @@ export function resumirMateriaisLocal(pages: string[]): string | null {
 }
 
 /* ─────────────────────────────────────────────────────────────
+   Notebook: classificação e normalização de PATs
+   Regras:
+     - CML2-<N>  → PAT com valor N
+     - PAT<N>    → PAT com valor N
+     - <N> puro  → PAT com valor N
+     - Qualquer alfanumérico sem prefixo (ex: HFHJK24) → ignorado
+     - Valores imediatamente após "TAG NUMBER" → ignorados
+   Agrega também PATs de monitores associados no mesmo documento.
+───────────────────────────────────────────────────────────── */
+
+function classifyNotebookPatCandidate(raw: string): string | null {
+  const v = raw.trim().toUpperCase().replace(/\s+/g, "");
+  if (!v) return null;
+
+  const cml = v.match(/^CML\s*2?\s*[:\-]?\s*(\d{2,6})$/);
+  if (cml) return cml[1]!;
+
+  const pat = v.match(/^PAT[:\-]?(\d{2,6})$/);
+  if (pat) return pat[1]!;
+
+  if (/^\d{2,6}$/.test(v)) return v;
+
+  return null;
+}
+
+function normalizeNotebookPats(aiPats: string[], pages: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const add = (v: string) => {
+    const t = v.trim();
+    if (t && !seen.has(t)) { seen.add(t); result.push(t); }
+  };
+
+  for (const raw of aiPats) {
+    const n = classifyNotebookPatCandidate(raw);
+    if (n) add(n);
+  }
+
+  for (const page of pages) {
+    const norm = (s: string) =>
+      s.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const t = norm(page).replace(/TAG\s+NUMBER[^\n]*/g, "TAG NUMBER");
+
+    for (const m of t.matchAll(/P\s*A\s*T\s*[:\-]?\s*(\d{2,6})/g)) add(m[1]!);
+    for (const m of t.matchAll(/CML\s*2?\s*[:\-\s]\s*(\d{2,6})/g)) add(m[1]!);
+    for (const m of t.matchAll(/PATRIMON[IO][OÔ]?\s*(?:N[O°º]?)?\s*[:\-]?\s*(?:CML\s*2?\s*[:\-\s]?)?\s*(\d{2,6})/g)) add(m[1]!);
+  }
+
+  return result;
+}
+
+/* ─────────────────────────────────────────────────────────────
    extrairNomeRadioLocal
    Fallback: busca o nome do colaborador no texto da página 2
    usando padrões de rótulo típicos de formulário de rádio.
@@ -222,8 +274,19 @@ export function normalizeAiExtraction(
       return aiResult;
     }
 
+    case "notebook": {
+      /* Normaliza PATs: descarta TAG NUMBER, classifica CML2-<N> → N */
+      const pats = normalizeNotebookPats(aiResult.pats, pages);
+      /* Fallback de nome */
+      const nome = aiResult.collaboratorName?.trim();
+      if (!nome) {
+        const nomeLocal = extrairNomeRadioLocal(pages);
+        if (nomeLocal) return { ...aiResult, pats, collaboratorName: nomeLocal };
+      }
+      return { ...aiResult, pats };
+    }
+
     case "desktop":
-    case "notebook":
     case "monitor":
     case "celular": {
       /* Fallback local se a IA não preencheu o nome — mesmos rótulos dos demais termos */
